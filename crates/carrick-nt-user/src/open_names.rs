@@ -1,0 +1,533 @@
+//! Who has which file open, by which name, and what becomes of the name at the end. **Nothing in the kernel calls this yet.** It will take the place of the table of open files there.
+//!
+//! **Two locks, always in this order:** the tree's, which owns files and names, and then the table's. Whoever has the table takes no other lock. Nobody waits: a yes or a no comes at once.
+//!
+//! **A look runs in the very hold in which the tree makes its change,** and takes the table once in that. So whatever it says is still so when the tree goes on. It looks up a few records by their
+//! numbers and walks along nothing, and it takes no memory: the room for new records is there before. Records that go are dropped after the hold.
+//!
+//! | Hold of the table | In the tree's hold | What it does |
+//! |---|---|---|
+//! | [`Opening::looks`] | yes | asks whether the name goes, for something new whether its folder goes, and whether the claim fits. Then it puts in an open, its name and its file, or nothing at all |
+//! | [`says`] | yes | keeps what the name is now, and what the open takes along |
+//! | [`closes`], first | no | an open that takes nothing along leaves, unless it's the last one of a name that goes. That is almost every close |
+//! | [`closes`], else | yes | asks anew, keeps what the name is then, and the open leaves. The tree hears yes only if the name has gone |
+//! | [`closes`], if there was no look | no | the name went earlier, and the open leaves |
+//!
+//! **Each open has a number, and whoever has it can leave once.** What is decided in between is [`changes`](crate::changes)' and [`Openers`]'. Here is only who has what.
+//!
+//! In a tree that nobody can change no name can go. An open there has no name here, and only its claim counts.
+use crate::{
+    Claim, Openers,
+    changes::{Deletes, Its, Leaves, Mapped, Name, Others, What, closes_alone},
+};
+use carrick_nt_abi::{FileMarks, NtStatus};
+use carrick_wire::{check, wrong};
+
+#[cfg(test)]
+mod model;
+
+/// A file or a folder, whatever its names are.
+///
+/// Bare: the numbers of its tree and in that, as the core has them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TheFile {
+    /// Its tree.
+    pub tree: u64,
+    /// The file in that.
+    pub nr: u64,
+}
+/// A name in a folder. Nobody gets the number of one that has gone.
+///
+/// Bare: as the core has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Entry(pub u64);
+/// A file, and the name by which it's meant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TheName {
+    /// What has the name.
+    pub file: TheFile,
+    /// The name.
+    pub entry: Entry,
+}
+impl TheName {
+    /// By what it's known here.
+    fn key(self) -> TheName {
+        let entry = if wrong!(ANameIsKnownByItsFile) {
+            Entry(0)
+        } else {
+            self.entry
+        };
+        TheName { entry, ..self }
+    }
+}
+/// One open, however many handles it has. Nobody gets the same one again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct OpenNr(u64);
+
+/// A name that somebody has open.
+#[derive(Clone, Copy, Debug)]
+pub struct NameRecord {
+    is: Name,
+    /// How many have it open, also those that only ask.
+    opens: u32,
+}
+/// What is known of an open.
+#[derive(Clone, Copy, Debug)]
+pub struct OpenRecord {
+    file: TheFile,
+    name: Option<TheName>,
+    claim: Option<Claim>,
+    leaves: Leaves,
+}
+/// Records in order, by their keys. The kernel has such a list, and its steps are few also if it's full.
+pub trait Records<K, V> {
+    /// Room for one more, which is taken before the hold.
+    type Room;
+    /// What is left of one that is taken out. It's dropped after the hold.
+    type Left;
+    /// The one with this key.
+    fn find(&mut self, key: &K) -> Option<&mut V>;
+    /// The first one that isn't before this key.
+    fn starting_at(&self, key: &K) -> Option<(&K, &V)>;
+    /// A new one.
+    fn put(&mut self, room: Self::Room, key: K, its: V);
+    /// It goes.
+    fn take(&mut self, key: &K) -> Option<Self::Left>;
+}
+/// Which lists a table is made of.
+pub trait Lists {
+    /// Who does what with a file. Only for one with an open that counts.
+    type Files: Records<TheFile, Openers>;
+    /// Each name that somebody has open.
+    type Names: Records<TheName, NameRecord>;
+    /// Each open.
+    type Opens: Records<OpenNr, OpenRecord>;
+}
+type Room<R, K, V> = <R as Records<K, V>>::Room;
+type Left<R, K, V> = <R as Records<K, V>>::Left;
+/// Room for one more open, its name and its file. What isn't needed is given back after the hold.
+pub struct Rooms<L: Lists> {
+    file: Option<Room<L::Files, TheFile, Openers>>,
+    name: Option<Room<L::Names, TheName, NameRecord>>,
+    open: Option<Room<L::Opens, OpenNr, OpenRecord>>,
+}
+impl<L: Lists> Rooms<L> {
+    /// One of each.
+    pub fn of(
+        file: Room<L::Files, TheFile, Openers>,
+        name: Room<L::Names, TheName, NameRecord>,
+        open: Room<L::Opens, OpenNr, OpenRecord>,
+    ) -> Rooms<L> {
+        Rooms {
+            file: Some(file),
+            name: Some(name),
+            open: Some(open),
+        }
+    }
+}
+/// What an open leaves behind, for after the hold.
+struct Rest<L: Lists> {
+    _open: Option<Left<L::Opens, OpenNr, OpenRecord>>,
+    _name: Option<Left<L::Names, TheName, NameRecord>>,
+    _file: Option<Left<L::Files, TheFile, Openers>>,
+}
+/// The table of one container. Whoever touches it has its lock.
+pub struct OpenNames<L: Lists> {
+    files: L::Files,
+    names: L::Names,
+    opens: L::Opens,
+    /// How many opens there are, and how many there may be.
+    count: u32,
+    most: u32,
+    /// How many there have ever been.
+    ever: u64,
+}
+/// The table and its lock, as whoever asks can have it at that moment.
+pub trait Table {
+    /// What the table is made of.
+    type Lists: Lists;
+    /// One hold.
+    fn with<R>(&mut self, does: impl FnOnce(&mut OpenNames<Self::Lists>) -> R) -> R;
+}
+
+/// What the tree shows to a look, when somebody opens or makes something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Meets {
+    /// That is there. In a tree that nobody can change it has no entry.
+    There(TheFile, Option<Entry>),
+    /// The name is free, and something new gets these numbers after a yes. **After a no the entry's number goes to the next thing that is made.**
+    New {
+        /// The folder that it comes into.
+        folder: TheFile,
+        /// What will be made, and its name.
+        name: TheName,
+    },
+    /// The name is free, and the tree can't say which numbers something new would get. So nothing is made there.
+    Unknown,
+}
+/// The tree hears no, and has changed nothing. Why is kept here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refused;
+/// An open that is in the table. Whoever has it has to [close](closes) it.
+#[must_use = "it stays in the table until somebody closes it"]
+#[derive(Debug, PartialEq, Eq)]
+pub struct IsOpen(OpenNr);
+
+/// What a look has seen, in our records' words.
+#[derive(Clone, Copy, Debug)]
+struct Comes {
+    /// Only if it's made.
+    folder: Option<TheFile>,
+    file: TheFile,
+    name: Option<TheName>,
+}
+impl Meets {
+    fn comes(self) -> Result<Comes, NtStatus> {
+        match self {
+            Meets::There(file, entry) => Ok(Comes {
+                folder: None,
+                file,
+                name: entry.map(|entry| TheName { file, entry }),
+            }),
+            Meets::New { folder, name } => Ok(Comes {
+                folder: Some(folder),
+                file: name.file,
+                name: Some(name),
+            }),
+            Meets::Unknown => Err(NtStatus::STATUS_NOT_SUPPORTED),
+        }
+    }
+}
+/// What an open does with the file, and what it takes along at its end.
+type Brings = (Option<Claim>, Leaves);
+
+/// Somebody opens something, or makes it. All memory for that is there already.
+pub struct Opening<L: Lists> {
+    its: Brings,
+    /// What is left of it goes with this, after the tree's hold.
+    rooms: Rooms<L>,
+    said: Option<Result<IsOpen, NtStatus>>,
+    /// Only a mistake keeps what the look has seen, and enters it later.
+    #[cfg(carrick_planted)]
+    late: Option<Comes>,
+}
+impl<L: Lists> Opening<L> {
+    /// Nobody asks for a claim that is `None`: that open only looks at the file's facts.
+    pub fn new(claim: Option<Claim>, leaves: Leaves, rooms: Rooms<L>) -> Opening<L> {
+        Opening {
+            its: (claim, leaves),
+            rooms,
+            said: None,
+            #[cfg(carrick_planted)]
+            late: None,
+        }
+    }
+    /// The look. The tree asks it once, in the hold in which it finds or makes the file. After a no nothing is kept but the reason.
+    pub fn looks(
+        &mut self,
+        table: &mut impl Table<Lists = L>,
+        meets: Meets,
+    ) -> Result<(), Refused> {
+        if self.said.is_some() {
+            // The tree asks once at most, and there is room for one.
+            return Err(Refused);
+        }
+        let (its, rooms) = (self.its, &mut self.rooms);
+        let said = meets.comes().and_then(|comes| {
+            #[cfg(carrick_planted)]
+            if if comes.folder.is_some() {
+                wrong!(ANewFileIsEnteredLate)
+            } else {
+                wrong!(TheLookIsNotTheEntry)
+            } {
+                self.late = Some(comes);
+                return table.with(|all| all.fits(its, comes).map(|()| IsOpen(OpenNr(0))));
+            }
+            table.with(|all| {
+                // Everything is asked first. From the first record on nothing can fail.
+                let fits = all.fits(its, comes);
+                if wrong!(ANoLeavesARecord) {
+                    let open = all.enters(rooms, its, comes);
+                    return fits.map(|()| open);
+                }
+                fits.map(|()| all.enters(rooms, its, comes))
+            })
+        });
+        let answer = said.as_ref().map(drop).map_err(|_| Refused);
+        self.said = Some(said);
+        answer
+    }
+    /// After the tree's hold. `None` if the tree has said no by itself, and there was no look.
+    pub fn done(self, table: &mut impl Table<Lists = L>) -> Option<Result<IsOpen, NtStatus>> {
+        #[cfg(carrick_planted)]
+        if let (Some(comes), Some(Ok(_))) = (self.late, &self.said) {
+            let (its, mut rooms) = (self.its, self.rooms);
+            return Some(Ok(table.with(|all| all.enters(&mut rooms, its, comes))));
+        }
+        let _: &mut _ = table;
+        self.said
+    }
+}
+impl NameRecord {
+    /// Nobody has it open yet.
+    const NEW: NameRecord = NameRecord {
+        is: Name::There,
+        opens: 0,
+    };
+}
+impl<L: Lists> OpenNames<L> {
+    /// Nobody has anything open. There can be so many opens at once.
+    ///
+    /// Bare: a count.
+    pub fn none(files: L::Files, names: L::Names, opens: L::Opens, most: u32) -> OpenNames<L> {
+        OpenNames {
+            files,
+            names,
+            opens,
+            count: 0,
+            most,
+            ever: 0,
+        }
+    }
+    /// Nobody has anything open.
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+    /// A folder has one name at most, so the first one is it.
+    fn folder_is(&self, folder: TheFile) -> Name {
+        let first = TheName {
+            file: folder,
+            entry: Entry(0),
+        };
+        let its = self.names.starting_at(&first);
+        let its = its.filter(|(name, _)| name.file == folder);
+        its.map_or(Name::There, |(_, its)| its.is)
+    }
+    /// Whether this may be opened now. Nothing changes.
+    fn fits(&mut self, (claim, _): Brings, comes: Comes) -> Result<(), NtStatus> {
+        if self.count >= self.most && !wrong!(AFullTableTakesOneMore) {
+            return Err(NtStatus::STATUS_INSUFFICIENT_RESOURCES);
+        }
+        if let Some(folder) = comes.folder
+            && !wrong!(NobodyAsksTheFolder)
+        {
+            self.folder_is(folder).opens()?
+        }
+        if let Some(its) = comes.name.and_then(|name| self.names.find(&name.key())) {
+            its.is.opens()?
+        }
+        let Some(claim) = claim else {
+            return Ok(());
+        };
+        let its = self.files.find(&comes.file).map(|its| *its);
+        its.unwrap_or_default().enters(claim)
+    }
+    /// All of it goes in. It fits.
+    fn enters(&mut self, rooms: &mut Rooms<L>, (claim, leaves): Brings, comes: Comes) -> IsOpen {
+        if let Some(name) = comes.name {
+            if self.names.find(&name.key()).is_none()
+                && let Some(room) = rooms.name.take()
+            {
+                self.names.put(room, name.key(), NameRecord::NEW)
+            }
+            if let Some(its) = self.names.find(&name.key()) {
+                its.opens = its.opens.saturating_add(1)
+            }
+        }
+        if let Some(claim) = claim {
+            if self.files.find(&comes.file).is_none()
+                && let Some(room) = rooms.file.take()
+            {
+                self.files.put(room, comes.file, Openers::default())
+            }
+            let its = self.files.find(&comes.file);
+            let entered = its.map_or(Ok(()), |its| its.enters(claim));
+            // A mistake looks, and enters later. Then it may not fit any more.
+            check(
+                entered.is_ok() || cfg!(carrick_planted),
+                "it fits, and can't be entered",
+            )
+        }
+        self.ever = self.ever.saturating_add(1);
+        self.count = self.count.saturating_add(1);
+        let nr = OpenNr(self.ever);
+        let its = OpenRecord {
+            file: comes.file,
+            name: comes.name,
+            claim,
+            leaves,
+        };
+        if let Some(room) = rooms.open.take() {
+            self.opens.put(room, nr, its)
+        }
+        IsOpen(nr)
+    }
+    /// What the name of an open is now, what the open takes along, and whether others have the name too. `None` if it has no name here.
+    fn stands(&mut self, IsOpen(nr): &IsOpen) -> Option<(TheName, Name, Leaves, Others)> {
+        let its = *self.opens.find(nr)?;
+        let name = its.name?;
+        let record = self.names.find(&name.key())?;
+        let others = if record.opens > 1 {
+            Others::HaveIt
+        } else {
+            Others::Nobody
+        };
+        Some((name, record.is, its.leaves, others))
+    }
+    /// The name is this from now on.
+    fn becomes(&mut self, name: TheName, is: Name) {
+        if let Some(its) = self.names.find(&name.key()) {
+            its.is = is
+        }
+    }
+    /// The open goes, and so does each record that nobody needs without it.
+    fn leaves(&mut self, IsOpen(nr): IsOpen) -> Option<Rest<L>> {
+        let its = *self.opens.find(&nr)?;
+        let mut rest = Rest {
+            _open: self.opens.take(&nr),
+            _name: None,
+            _file: None,
+        };
+        self.count = self.count.saturating_sub(1);
+        if let Some(key) = its.name.map(TheName::key)
+            && let Some(name) = self.names.find(&key)
+        {
+            name.opens = name.opens.saturating_sub(1);
+            if name.opens == 0 {
+                rest._name = self.names.take(&key)
+            }
+        }
+        if let Some(claim) = its.claim
+            && let Some(file) = self.files.find(&its.file)
+        {
+            file.leaves(claim);
+            if file.is_empty() {
+                rest._file = self.files.take(&its.file)
+            }
+        }
+        Some(rest)
+    }
+}
+/// What the tree shows of something that is open. Its name is known here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Now {
+    /// What it is, and whether there are names in it.
+    pub what: What,
+    /// Its marks.
+    pub marks: FileMarks,
+    /// Whether it's in some program's memory.
+    pub mapped: Mapped,
+}
+impl Now {
+    fn with(self, name: Name) -> Its {
+        Its {
+            what: self.what,
+            marks: self.marks,
+            mapped: self.mapped,
+            name,
+        }
+    }
+}
+/// The look for a program that says "it goes" or "it stays". The tree changes nothing, whatever the answer is.
+pub fn says(
+    table: &mut impl Table,
+    open: &IsOpen,
+    now: Now,
+    what: Deletes,
+) -> Result<(), NtStatus> {
+    table.with(|all| {
+        // Without a name here nobody can remove it at all.
+        let (name, is, leaves, _) = all.stands(open).ok_or(NtStatus::STATUS_CANNOT_DELETE)?;
+        let (is, leaves) = now.with(is).after(what, leaves)?;
+        all.becomes(name, is);
+        if let Some(its) = all.opens.find(&open.0) {
+            its.leaves = leaves
+        }
+        Ok(())
+    })
+}
+/// The last handle of an open has gone, and nobody holds a lock. **When this comes back, the open has left, and if it took the name along, the tree doesn't have it any more.**
+///
+/// `removes` asks the tree to take away this very name, wherever it is by now, and never one that only looks the same. The tree asks the look in its hold, or hasn't got the name and doesn't ask at
+/// all. It needs no memory and waits for nobody, so a program's end does this too.
+pub fn closes<T: Table, I: Table<Lists = T::Lists>>(
+    table: &mut T,
+    open: IsOpen,
+    removes: impl FnOnce(&mut T, TheName, &mut dyn FnMut(&mut I, Now) -> Result<(), Refused>),
+) {
+    let IsOpen(nr) = open;
+    // In the table alone. `Err` has the name if the tree has to be asked.
+    let first = table.with(|all| {
+        let open = IsOpen(nr);
+        match all.stands(&open) {
+            Some((name, is, leaves, others)) if !closes_alone(is, leaves, others) => {
+                Err((name, is, others))
+            }
+            _ => Ok(all.leaves(open)),
+        }
+    });
+    let (name, was, had) = match first {
+        // What is left is dropped here, after the hold.
+        Ok(_) => return,
+        Err(its) => its,
+    };
+    let mut rest = None;
+    let mut has_looked = false;
+    removes(table, name, &mut |table, now| {
+        has_looked = true;
+        table.with(|all| {
+            // Somebody may have said something, opened it or closed it meanwhile. So all is asked anew.
+            let open = IsOpen(nr);
+            let (_, is, leaves, others) = all.stands(&open).ok_or(Refused)?;
+            let (is, others) = if wrong!(TheFirstLookDecides) {
+                (was, had)
+            } else {
+                (is, others)
+            };
+            let after = crate::changes::closes(now.with(is), leaves, others);
+            // Nothing can come into a folder that goes. If there is something all the same, the tree would say no, and so the folder stays as it is.
+            let goes = after == Name::Gone && now.what != What::FullFolder;
+            if goes || after != Name::Gone {
+                all.becomes(name, after)
+            }
+            if goes || !wrong!(OnlyWhoTakesTheNameLeaves) {
+                rest = all.leaves(open)
+            }
+            goes.then_some(()).ok_or(Refused)
+        })
+    });
+    if !has_looked && !wrong!(OnlyWhoTakesTheNameLeaves) {
+        // The tree doesn't have the name any more.
+        rest = table.with(|all| all.leaves(IsOpen(nr)))
+    }
+    drop(rest)
+}
+/// Gives an open its handle. Without one the open is closed at once, in the same call: nobody else could do it.
+pub fn gives_a_handle<H, E>(
+    open: IsOpen,
+    gives: impl FnOnce(&IsOpen) -> Result<H, E>,
+    closes: impl FnOnce(IsOpen),
+) -> Result<(H, IsOpen), E> {
+    match gives(&open) {
+        Ok(handle) => Ok((handle, open)),
+        Err(why) => {
+            if !wrong!(AnOpenWithoutAHandleStays) {
+                closes(open)
+            }
+            Err(why)
+        }
+    }
+}
+/// A program ends. All that it has open is closed first, and then its end is told: whoever has waited for that can open each file at once.
+pub fn ends(opens: impl Iterator<Item = IsOpen>, closes: impl FnMut(IsOpen), tells: impl FnOnce()) {
+    let mut tells = Some(tells);
+    if wrong!(TheEndIsToldFirst)
+        && let Some(tells) = tells.take()
+    {
+        tells()
+    }
+    opens.for_each(closes);
+    if let Some(tells) = tells {
+        tells()
+    }
+}

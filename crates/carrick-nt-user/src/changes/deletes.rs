@@ -138,6 +138,17 @@ pub fn closes(its: Its, leaves: Leaves, others: Others) -> Name {
         (name, _) => name,
     }
 }
+/// Whether a close needs no look at the file, because it changes nothing about the name: the open takes nothing along, and the name doesn't go, or somebody else has it too. For such a one
+/// [`closes`] leaves the name as it is, whatever the file is like.
+pub fn closes_alone(name: Name, leaves: Leaves, others: Others) -> bool {
+    match (name, leaves, others) {
+        (Name::Gone, _, _)
+        | (Name::There, Leaves::AsItIs, _)
+        | (Name::Going, Leaves::AsItIs, Others::HaveIt) => true,
+        (Name::There | Name::Going, Leaves::SaysThatItGoes | Leaves::TakesTheName, _)
+        | (Name::Going, Leaves::AsItIs, Others::Nobody) => wrong!(TheLastOneLeavesAlone),
+    }
+}
 /// Whether a file may be opened so that it goes with its handle. A new one with the mark isn't made either.
 pub const fn goes_with_its_handle(marks: FileMarks) -> Result<(), NtStatus> {
     if is_read_only(marks) {

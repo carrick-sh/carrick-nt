@@ -1,0 +1,719 @@
+//! Programs open, make, delete and close the same few names at once, in many orders, by loom. The table is the real one. The tree around it is a small one of our own with one lock, and it keeps the
+//! core's rules: a look runs in the hold that makes the change, comes last, and hears the numbers that something new will get. After a no the file's number is lost, and the name's goes to the next one.
+extern crate std;
+use super::*;
+use crate::changes::Deletes;
+use carrick_nt_abi::{DeleteFlags, FileRights, FileShares};
+use loom::{
+    model::Builder,
+    sync::{Condvar, Mutex},
+    thread,
+};
+use std::{collections::BTreeMap, sync::Arc, vec::Vec};
+
+/// Records as the standard library has them. The kernel's own list is measured with the table in `carrick-guest-nt`.
+#[derive(Debug)]
+struct Plain<K, V>(BTreeMap<K, V>);
+impl<K: Ord + Copy, V> Records<K, V> for Plain<K, V> {
+    type Room = ();
+    type Left = V;
+    fn find(&mut self, key: &K) -> Option<&mut V> {
+        self.0.get_mut(key)
+    }
+    fn starting_at(&self, key: &K) -> Option<(&K, &V)> {
+        self.0.range(key..).next()
+    }
+    fn put(&mut self, (): (), key: K, its: V) {
+        assert!(self.0.insert(key, its).is_none(), "a record is there twice")
+    }
+    fn take(&mut self, key: &K) -> Option<V> {
+        self.0.remove(key)
+    }
+}
+struct Std;
+impl Lists for Std {
+    type Files = Plain<TheFile, Openers>;
+    type Names = Plain<TheName, NameRecord>;
+    type Opens = Plain<OpenNr, OpenRecord>;
+}
+
+/// A name in the tree, and where it is. The path of a folder is its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct There {
+    folder: u64,
+    called: char,
+    name: TheName,
+}
+#[derive(Debug)]
+struct Tree {
+    all: Vec<There>,
+    next_file: u64,
+    next_entry: u64,
+    /// What was said last of `a`, in the tree's hold. An end with the mark says it too.
+    last_word: DeleteFlags,
+}
+const ROOT: u64 = 0;
+fn file(nr: u64) -> TheFile {
+    TheFile { tree: 1, nr }
+}
+impl Tree {
+    fn named(&self, folder: u64, called: char) -> Option<There> {
+        let mut all = self.all.iter();
+        all.find(|its| its.folder == folder && its.called == called)
+            .copied()
+    }
+    /// The names in the folder `D` count, and everything else is a file.
+    fn now(&self, its: TheFile) -> Now {
+        let is_folder = self
+            .all
+            .iter()
+            .any(|it| it.name.file == its && it.called == 'D');
+        let what = if !is_folder {
+            What::File
+        } else if self.all.iter().any(|it| it.folder == its.nr) {
+            What::FullFolder
+        } else {
+            What::EmptyFolder
+        };
+        Now {
+            what,
+            marks: FileMarks::of(0x80),
+            mapped: Mapped::No,
+        }
+    }
+}
+/// The machine: both locks, and who has ended.
+struct World {
+    tree: Mutex<Tree>,
+    table: Mutex<OpenNames<Std>>,
+    ended: Mutex<bool>,
+    ends: Condvar,
+    /// How many have something that one of them shares with nobody.
+    inside: Mutex<u32>,
+}
+/// The table, with the tree's hold or without.
+struct Ours<'a>(&'a World);
+impl Table for Ours<'_> {
+    type Lists = Std;
+    fn with<R>(&mut self, does: impl FnOnce(&mut OpenNames<Std>) -> R) -> R {
+        does(&mut self.0.table.lock().expect("nobody fails"))
+    }
+}
+/// Only whoever makes something new hears this.
+#[derive(Debug, PartialEq, Eq)]
+enum Made {
+    New(IsOpen),
+    WasThere(IsOpen),
+}
+fn claim(shares: FileShares) -> Option<Claim> {
+    Claim::of(FileRights::READ.with(FileRights::DELETE), shares)
+}
+const ALL: FileShares = FileShares::READING
+    .with(FileShares::WRITING)
+    .with(FileShares::DELETING);
+const NOBODY: FileShares = FileShares::NOTHING;
+const MISSING: NtStatus = NtStatus::STATUS_OBJECT_NAME_NOT_FOUND;
+const PENDING: NtStatus = NtStatus::STATUS_DELETE_PENDING;
+const LATER: DeleteFlags = DeleteFlags::GOES;
+const AT_ONCE: DeleteFlags = DeleteFlags::GOES.with(DeleteFlags::AT_ONCE);
+const STAYS: DeleteFlags = DeleteFlags::NOTHING;
+impl World {
+    /// The root has a file `a` and an empty folder `D`.
+    fn new() -> World {
+        World {
+            tree: Mutex::new(Tree {
+                all: [('a', 1, 1), ('D', 2, 2)]
+                    .map(|(called, nr, entry)| There {
+                        folder: ROOT,
+                        called,
+                        name: TheName {
+                            file: file(nr),
+                            entry: Entry(entry),
+                        },
+                    })
+                    .to_vec(),
+                next_file: 3,
+                next_entry: 3,
+                last_word: STAYS,
+            }),
+            table: Mutex::new(OpenNames::none(
+                Plain(BTreeMap::new()),
+                Plain(BTreeMap::new()),
+                Plain(BTreeMap::new()),
+                8,
+            )),
+            ended: Mutex::new(false),
+            ends: Condvar::new(),
+            inside: Mutex::new(0),
+        }
+    }
+    /// `make` of the tree, and its `ask` by a name: that one makes nothing.
+    fn asks(
+        &self,
+        (folder, called): (u64, char),
+        makes: bool,
+        (claim, leaves): Brings,
+    ) -> Result<Made, NtStatus> {
+        let mut opening = Opening::new(claim, leaves, Rooms::of((), (), ()));
+        let mut is_new = false;
+        {
+            let mut tree = self.tree.lock().expect("nobody fails");
+            let is_there = folder == ROOT || tree.all.iter().any(|it| it.name.file.nr == folder);
+            if !is_there {
+                return Err(MISSING);
+            }
+            match tree.named(folder, called) {
+                Some(its) => {
+                    let meets = Meets::There(its.name.file, Some(its.name.entry));
+                    let _: Result<(), Refused> = opening.looks(&mut Ours(self), meets);
+                }
+                None if makes => {
+                    let name = TheName {
+                        file: file(tree.next_file),
+                        entry: Entry(tree.next_entry),
+                    };
+                    tree.next_file += 1;
+                    let folder_is = file(folder);
+                    let meets = Meets::New {
+                        folder: folder_is,
+                        name,
+                    };
+                    if opening.looks(&mut Ours(self), meets).is_ok() {
+                        is_new = true;
+                        tree.next_entry += 1;
+                        tree.all.push(There {
+                            folder,
+                            called,
+                            name,
+                        })
+                    }
+                }
+                None => return Err(MISSING),
+            }
+        }
+        let open = opening.done(&mut Ours(self)).expect("there was a look")?;
+        Ok(if is_new {
+            Made::New(open)
+        } else {
+            Made::WasThere(open)
+        })
+    }
+    fn opens(&self, called: char, its: Brings) -> Result<IsOpen, NtStatus> {
+        match self.asks((ROOT, called), false, its)? {
+            Made::WasThere(open) => Ok(open),
+            Made::New(_) => unreachable!("it only opens"),
+        }
+    }
+    /// For the beginning, when everybody lets everybody.
+    fn has_open(&self, called: char, leaves: Leaves) -> IsOpen {
+        self.opens(called, (claim(ALL), leaves)).expect("it's free")
+    }
+    fn says(&self, open: &IsOpen, what: DeleteFlags) -> Result<(), NtStatus> {
+        let mut tree = self.tree.lock().expect("nobody fails");
+        // The tree knows it by what the program has in its hand.
+        let its = self.open(open).file;
+        let word = Deletes::of(what).expect("a right word");
+        says(&mut Ours(self), open, tree.now(its), word)?;
+        tree.last_word = what;
+        Ok(())
+    }
+    fn open(&self, IsOpen(nr): &IsOpen) -> OpenRecord {
+        self.table.lock().expect("nobody fails").opens.0[nr]
+    }
+    fn closes(&self, open: IsOpen) {
+        let has_the_mark = self.open(&open).leaves == Leaves::SaysThatItGoes;
+        closes(&mut Ours(self), open, |_, name, look| {
+            let mut tree = self.tree.lock().expect("nobody fails");
+            let whose = tree.all.iter().find(|it| it.name == name).copied();
+            // In the tree only the entry counts, whatever is called so by now.
+            let whose = if wrong!(TheTreeRemovesWhatIsCalledSo) {
+                tree.named(ROOT, 'a')
+            } else {
+                whose
+            };
+            let Some(its) = whose else {
+                return;
+            };
+            let now = tree.now(its.name.file);
+            if has_the_mark {
+                tree.last_word = LATER
+            }
+            if look(&mut Ours(self), now).is_ok() {
+                assert_ne!(now.what, What::FullFolder, "the tree says no after a yes");
+                tree.all.retain(|it| it.name != its.name)
+            }
+        })
+    }
+    fn is_there(&self, folder: u64, called: char) -> Option<TheName> {
+        let tree = self.tree.lock().expect("nobody fails");
+        tree.named(folder, called).map(|its| its.name)
+    }
+    /// At any moment: each name is counted as often as it's open, it has gone here exactly if it has gone in the tree, and nobody has a record for nothing.
+    fn agrees(&self) {
+        let tree = self.tree.lock().expect("nobody fails");
+        let table = self.table.lock().expect("nobody fails");
+        for (name, its) in &table.names.0 {
+            let is_there = tree.all.iter().any(|it| it.name.key() == *name);
+            assert_eq!(
+                is_there,
+                its.is != Name::Gone,
+                "the table and the tree don't agree about a name"
+            );
+            let opens = table.opens.0.values();
+            let opens = opens.filter(|it| it.name.map(TheName::key) == Some(*name));
+            assert_eq!(opens.count(), its.opens as usize, "a name has other opens")
+        }
+        for its in table.opens.0.values() {
+            let name = its.name.expect("this tree can be changed").key();
+            assert!(table.names.0.contains_key(&name), "an open has no name");
+            let counts = table.files.0.contains_key(&its.file);
+            assert!(counts || its.claim.is_none(), "an open has no file")
+        }
+        for (file, its) in &table.files.0 {
+            assert!(!its.is_empty(), "a file is open for nobody");
+            assert!(
+                table.opens.0.values().any(|it| it.file == *file),
+                "a file is open for nobody"
+            )
+        }
+        assert_eq!(table.opens.0.len(), table.count as usize, "a wrong count")
+    }
+    /// All programs have closed all they had.
+    fn is_empty(&self) {
+        self.agrees();
+        let table = self.table.lock().expect("nobody fails");
+        assert!(table.is_empty(), "somebody has left, and is in the table");
+        assert!(table.names.0.is_empty() && table.files.0.is_empty())
+    }
+    /// It has something, and is the only one, as one of the two wants it.
+    fn is_alone_with(&self, open: IsOpen) {
+        let alone = {
+            let mut inside = self.inside.lock().expect("nobody fails");
+            *inside += 1;
+            *inside == 1
+        };
+        assert!(alone, "two have it, and one of them shares it with nobody");
+        *self.inside.lock().expect("nobody fails") -= 1;
+        self.closes(open)
+    }
+    fn end_is_told(&self) {
+        *self.ended.lock().expect("nobody fails") = true;
+        self.ends.notify_all()
+    }
+    fn waits_for_the_end(&self) {
+        let mut ended = self.ended.lock().expect("nobody fails");
+        while !*ended {
+            ended = self.ends.wait(ended).expect("nobody fails")
+        }
+    }
+}
+/// Two programs, and what each of them has open at the beginning. At the end nobody has anything.
+fn models<A: Send + 'static, B: 'static>(
+    begins: fn(&World) -> (A, B),
+    other: fn(&World, A),
+    first: fn(&World, B),
+    then: fn(&World),
+) {
+    let mut builder = Builder::new();
+    builder.preemption_bound = Some(3);
+    builder.check(move || {
+        let world = Arc::new(World::new());
+        let (theirs, ours) = begins(&world);
+        let there = {
+            let world = world.clone();
+            thread::spawn(move || {
+                other(&world, theirs);
+                world.agrees()
+            })
+        };
+        first(&world, ours);
+        world.agrees();
+        there.join().expect("it ends");
+        then(&world);
+        world.is_empty()
+    })
+}
+
+/// Somebody opens a name, and the last one who has it closes, which takes the name along. It was said before, or the open had the mark.
+#[test]
+fn an_open_meets_the_last_close() {
+    fn opens(world: &World, goes_already: bool) {
+        match world.opens('a', (claim(ALL), Leaves::AsItIs)) {
+            Ok(open) => {
+                assert!(!goes_already, "it has opened a name that goes");
+                let is_there = world.is_there(ROOT, 'a').is_some();
+                assert!(is_there, "the name has gone under somebody's hands");
+                world.closes(open)
+            }
+            Err(why) => assert!(why == MISSING || why == PENDING, "{why:?}"),
+        }
+    }
+    let nobody_has_it =
+        |world: &World| assert_eq!(world.is_there(ROOT, 'a'), None, "nobody takes the name");
+    models(
+        |world| {
+            let open = world.has_open('a', Leaves::AsItIs);
+            world.says(&open, LATER).expect("it goes");
+            (open, true)
+        },
+        World::closes,
+        opens,
+        nobody_has_it,
+    );
+    models(
+        |world| (world.has_open('a', Leaves::SaysThatItGoes), false),
+        World::closes,
+        opens,
+        nobody_has_it,
+    )
+}
+/// Two close a name that goes, and one of them takes it at once.
+#[test]
+fn two_last_closes_remove_a_name_once() {
+    models(
+        |world| {
+            let both = [(); 2].map(|()| world.has_open('a', Leaves::AsItIs));
+            for open in &both {
+                world.says(open, AT_ONCE).expect("it goes")
+            }
+            let [one, other] = both;
+            (one, other)
+        },
+        World::closes,
+        World::closes,
+        |world| assert_eq!(world.is_there(ROOT, 'a'), None, "nobody takes the name"),
+    )
+}
+/// One says that the name goes, and another one that it stays. The last word before the last close counts, also of the same handle: first "at once", then only "it goes".
+#[test]
+fn the_last_word_counts() {
+    models(
+        |world| {
+            (
+                world.has_open('a', Leaves::AsItIs),
+                world.has_open('a', Leaves::AsItIs),
+            )
+        },
+        |world, open| {
+            let said = world.says(&open, STAYS);
+            assert_eq!(said, Ok(()), "the name goes, and somebody has it open");
+            world.closes(open)
+        },
+        |world, open| {
+            world.says(&open, AT_ONCE).expect("it goes");
+            world.says(&open, LATER).expect("and not at once");
+            world.closes(open)
+        },
+        the_last_word_has_counted,
+    )
+}
+fn the_last_word_has_counted(world: &World) {
+    let last = world.tree.lock().expect("nobody fails").last_word;
+    let is_there = world.is_there(ROOT, 'a').is_some();
+    assert_eq!(is_there, last == STAYS, "the last word doesn't count")
+}
+/// Two make the same name, and one of them shares it with nobody.
+#[test]
+fn two_who_share_nothing_make_one_name() {
+    fn makes(world: &World, shares: FileShares) {
+        match world.asks((ROOT, 'n'), true, (claim(shares), Leaves::AsItIs)) {
+            Ok(Made::New(open) | Made::WasThere(open)) => world.is_alone_with(open),
+            Err(why) => assert_eq!(why, NtStatus::STATUS_SHARING_VIOLATION),
+        }
+    }
+    models(
+        |_| (NOBODY, ALL),
+        makes,
+        makes,
+        |world| assert!(world.is_there(ROOT, 'n').is_some(), "nobody has made it"),
+    )
+}
+/// A folder goes, and somebody hears no who makes something in it. Then the folder stays after all, and the next one gets the number of the name that wasn't made.
+#[test]
+fn a_no_leaves_nothing_under_the_next_number() {
+    const FOLDER: u64 = 2;
+    fn makes(world: &World, called: char) -> Result<(), NtStatus> {
+        let its = (claim(NOBODY), Leaves::AsItIs);
+        match world.asks((FOLDER, called), true, its)? {
+            Made::New(open) => world.closes(open),
+            Made::WasThere(_) => unreachable!("nobody else makes it"),
+        }
+        Ok(())
+    }
+    models(
+        |world| {
+            let open = world.has_open('D', Leaves::AsItIs);
+            world.says(&open, LATER).expect("it's empty");
+            (open, ())
+        },
+        |world, open| {
+            world.says(&open, STAYS).expect("somebody has it open");
+            assert_eq!(makes(world, 'm'), Ok(()), "the folder stays");
+            world.closes(open)
+        },
+        |world, ()| {
+            let made = makes(world, 'n');
+            assert!(made == Ok(()) || made == Err(PENDING), "{made:?}")
+        },
+        |world| assert!(world.is_there(FOLDER, 'm').is_some()),
+    )
+}
+/// Somebody makes a file in a folder, and the last one who has the folder closes it, which takes it along: it was said before, or the open had the mark.
+#[test]
+fn a_new_file_meets_the_folders_last_close() {
+    const FOLDER: u64 = 2;
+    fn makes(world: &World, goes_already: bool) {
+        let its = (claim(ALL), Leaves::AsItIs);
+        match world.asks((FOLDER, 'n'), true, its) {
+            Ok(Made::New(open)) => {
+                assert!(!goes_already, "something new is in a folder that goes");
+                world.closes(open)
+            }
+            Ok(Made::WasThere(_)) => unreachable!("nobody else makes it"),
+            Err(why) => assert!(why == MISSING || why == PENDING, "{why:?}"),
+        }
+    }
+    let has_a_folder = |world: &World| {
+        let is_made = world.is_there(FOLDER, 'n').is_some();
+        let is_there = world.is_there(ROOT, 'D').is_some();
+        assert_eq!(
+            is_there, is_made,
+            "a file without a folder, or a folder that should go"
+        )
+    };
+    models(
+        |world| {
+            let open = world.has_open('D', Leaves::AsItIs);
+            world.says(&open, LATER).expect("it's empty");
+            (open, true)
+        },
+        World::closes,
+        makes,
+        has_a_folder,
+    );
+    models(
+        |world| (world.has_open('D', Leaves::SaysThatItGoes), false),
+        World::closes,
+        makes,
+        has_a_folder,
+    )
+}
+/// A program ends, and another one closes the same name. Each of them takes it at once.
+#[test]
+fn a_programs_end_meets_a_close() {
+    models(
+        |world| {
+            let all = [(); 3].map(|()| world.has_open('a', Leaves::AsItIs));
+            for open in &all {
+                world.says(open, AT_ONCE).expect("it goes")
+            }
+            let [one, two, other] = all;
+            ([one, two], other)
+        },
+        |world, its| ends(its.into_iter(), |open| world.closes(open), || {}),
+        World::closes,
+        |world| assert_eq!(world.is_there(ROOT, 'a'), None, "nobody takes the name"),
+    )
+}
+/// Whoever has waited for a program's end opens its file at once.
+#[test]
+fn a_file_is_free_once_the_end_is_told() {
+    models(
+        |world| {
+            let alone = world.opens('a', (claim(NOBODY), Leaves::AsItIs));
+            (alone.expect("it's free"), ())
+        },
+        |world, its| {
+            let its = [its].into_iter();
+            ends(its, |open| world.closes(open), || world.end_is_told())
+        },
+        |world, ()| {
+            world.waits_for_the_end();
+            let open = world.opens('a', (claim(NOBODY), Leaves::AsItIs));
+            world.closes(open.expect("the program has ended, and its file isn't free"))
+        },
+        |_| (),
+    )
+}
+/// Somebody opens a name and gets no handle, and another one who has the name takes it along. Either can be the last one.
+#[test]
+fn an_open_without_a_handle_is_closed() {
+    models(
+        |world| (world.has_open('a', Leaves::SaysThatItGoes), ()),
+        World::closes,
+        |world, ()| match world.opens('a', (claim(ALL), Leaves::AsItIs)) {
+            Ok(open) => {
+                let full = gives_a_handle(
+                    open,
+                    |_| Err::<(), _>(NtStatus::STATUS_INSUFFICIENT_RESOURCES),
+                    |open| world.closes(open),
+                );
+                assert_eq!(full, Err(NtStatus::STATUS_INSUFFICIENT_RESOURCES))
+            }
+            Err(why) => assert!(why == MISSING || why == PENDING, "{why:?}"),
+        },
+        |world| assert_eq!(world.is_there(ROOT, 'a'), None, "nobody takes the name"),
+    )
+}
+/// An open with the mark ends, and another one says that the name stays. Before that end it changes nothing, and after it the name stays.
+#[test]
+fn a_mark_counts_at_its_end() {
+    models(
+        |world| {
+            let marked = world.has_open('a', Leaves::SaysThatItGoes);
+            (marked, world.has_open('a', Leaves::AsItIs))
+        },
+        World::closes,
+        |world, open| {
+            world.says(&open, STAYS).expect("somebody has it open");
+            world.closes(open)
+        },
+        the_last_word_has_counted,
+    )
+}
+/// An open has said "at once" and ends, and another one says that the name stays. Before that end the name stays, and after it it's too late.
+#[test]
+fn at_once_is_taken_back_in_time() {
+    models(
+        |world| {
+            let ends = world.has_open('a', Leaves::AsItIs);
+            let other = world.has_open('a', Leaves::AsItIs);
+            world.says(&ends, AT_ONCE).expect("it goes");
+            (ends, other)
+        },
+        World::closes,
+        |world, open| {
+            let said = world.says(&open, STAYS);
+            let is_there = world.is_there(ROOT, 'a').is_some();
+            match said {
+                Ok(()) => assert!(is_there || said.is_err(), "it stays, and has gone"),
+                Err(why) => assert_eq!(why, NtStatus::STATUS_FILE_DELETED),
+            }
+            world.closes(open);
+            let still = world.is_there(ROOT, 'a').is_some();
+            assert_eq!(still, said.is_ok(), "it stays, and has gone")
+        },
+        |_| (),
+    )
+}
+/// A file has two names, and one of them goes. Who shares the file with whom is asked for both together, and the other name stays.
+#[test]
+fn one_of_two_names_goes() {
+    models(
+        |world| {
+            let second = There {
+                folder: ROOT,
+                called: 'b',
+                name: TheName {
+                    file: file(1),
+                    entry: Entry(9),
+                },
+            };
+            world.tree.lock().expect("nobody fails").all.push(second);
+            let open = world.has_open('a', Leaves::AsItIs);
+            world.says(&open, LATER).expect("it goes");
+            *world.inside.lock().expect("nobody fails") += 1;
+            (open, ())
+        },
+        |world, open| {
+            *world.inside.lock().expect("nobody fails") -= 1;
+            world.closes(open)
+        },
+        |world, ()| match world.opens('b', (claim(NOBODY), Leaves::AsItIs)) {
+            Ok(open) => world.is_alone_with(open),
+            Err(why) => {
+                let refused = NtStatus::STATUS_SHARING_VIOLATION;
+                assert_eq!(why, refused, "the other name goes too")
+            }
+        },
+        |world| {
+            let there = ['a', 'b'].map(|its| world.is_there(ROOT, its).is_some());
+            assert_eq!(there, [false, true], "the wrong name has gone")
+        },
+    )
+}
+/// A name is removed and somebody makes it anew, while an old open of it ends. Both old ones take the name along at once, and the new one stays.
+#[test]
+fn an_old_open_leaves_the_new_name() {
+    models(
+        |world| {
+            let both = [(); 2].map(|()| world.has_open('a', Leaves::AsItIs));
+            for open in &both {
+                world.says(open, AT_ONCE).expect("it goes")
+            }
+            let [one, other] = both;
+            (one, other)
+        },
+        World::closes,
+        |world, open| {
+            world.closes(open);
+            let made = world.asks((ROOT, 'a'), true, (claim(NOBODY), Leaves::AsItIs));
+            let Ok(Made::New(new)) = made else {
+                panic!("the old name is still there: {made:?}")
+            };
+            world.closes(new)
+        },
+        |world| {
+            let its = world.is_there(ROOT, 'a').map(|its| its.file);
+            assert_eq!(its, Some(file(3)), "the new name has gone")
+        },
+    )
+}
+/// There is room for eight opens. The next one hears no, and nothing of it stays.
+#[test]
+fn a_full_table_says_no() {
+    loom::model(|| {
+        let world = World::new();
+        let all = [(); 8].map(|()| world.has_open('a', Leaves::AsItIs));
+        let one_more = world.asks((ROOT, 'n'), true, (claim(ALL), Leaves::AsItIs));
+        let full = Err(NtStatus::STATUS_INSUFFICIENT_RESOURCES);
+        assert_eq!(one_more, full, "it has no end");
+        assert_eq!(world.is_there(ROOT, 'n'), None);
+        world.agrees();
+        for open in all {
+            world.closes(open)
+        }
+        world.is_empty()
+    })
+}
+/// Whoever leaves without a look at the file changes nothing about the name, whatever the file is like. And a close that looks can change something, unless it has a word of its own to take back.
+#[test]
+fn a_close_alone_changes_no_name() {
+    let marks = [0x80, 1].map(FileMarks::of);
+    let whats = [What::File, What::EmptyFolder, What::FullFolder];
+    let all = [Leaves::AsItIs, Leaves::SaysThatItGoes, Leaves::TakesTheName];
+    for name in [Name::There, Name::Going, Name::Gone] {
+        for (leaves, others) in all
+            .into_iter()
+            .flat_map(|leaves| [Others::Nobody, Others::HaveIt].map(|others| (leaves, others)))
+        {
+            let mut changes = false;
+            for what in whats {
+                for (marks, mapped) in marks
+                    .into_iter()
+                    .flat_map(|marks| [Mapped::No, Mapped::Yes].map(|mapped| (marks, mapped)))
+                {
+                    let now = Now {
+                        what,
+                        marks,
+                        mapped,
+                    };
+                    changes |= crate::changes::closes(now.with(name), leaves, others) != name
+                }
+            }
+            if closes_alone(name, leaves, others) {
+                assert!(
+                    !changes,
+                    "{name:?} {leaves:?} {others:?}: nobody takes the name"
+                )
+            } else {
+                // Only such a one may ask for nothing: somebody has taken back what it said, or has said it already.
+                let may = leaves != Leaves::AsItIs;
+                assert!(
+                    changes || may,
+                    "{name:?} {leaves:?} {others:?} needs no look"
+                )
+            }
+        }
+    }
+}
