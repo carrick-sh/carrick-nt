@@ -74,6 +74,9 @@ impl Hasty {
     }
 }
 impl Tree<S> for Hasty {
+    fn wanted_soon(&self, _: &mut At<'_, Top>, _: &InTree, _: u64, _: usize) {
+        unreachable!("nobody reads")
+    }
     fn can(&self) -> Can {
         Can::READ
     }

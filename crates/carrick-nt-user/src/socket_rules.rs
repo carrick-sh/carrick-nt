@@ -375,7 +375,38 @@ pub enum Arrive {
     /// Nobody will ever read them. This side breaks off.
     Nowhere,
 }
+/// What the core says of one direction of a connection. The first thing that isn't `Open` stays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heard {
+    /// It goes on.
+    Open,
+    /// Nothing more goes this way.
+    Ended,
+    /// Something is lost.
+    Broken,
+}
 impl Side {
+    /// The side as the core shows it: what comes, and what goes. Of an end that has come the core doesn't say whether the other side has shut or closed, and [nobody hears that](hears) before sending.
+    ///
+    /// If the other side has shut first and broken off after that, the core says that what comes has ended and what goes is broken, as after a send to one that has closed. So a program hears
+    /// 10053 then, and Windows says 10054. Nor does it remember that this side has shut its sending after a break. Nobody can see either before the library asks.
+    pub fn of(comes: Heard, goes: Heard) -> Side {
+        let theirs = match (comes, goes) {
+            (Heard::Ended, Heard::Broken) if !wrong!(ABrokenEndIsOnlyTheEnd) => Theirs::HasGone,
+            (Heard::Broken, _) | (Heard::Open, Heard::Broken) => Theirs::BrokeOff,
+            (Heard::Ended, _) => Theirs::HasShut,
+            (Heard::Open, Heard::Open | Heard::Ended) => Theirs::IsThere,
+        };
+        let sends = match goes {
+            Heard::Ended => Way::Shut,
+            Heard::Open | Heard::Broken => Way::Open,
+        };
+        Side {
+            theirs,
+            sends,
+            receives: Way::Open,
+        }
+    }
     /// A new connection.
     pub const NEW: Side = Side {
         theirs: Theirs::IsThere,

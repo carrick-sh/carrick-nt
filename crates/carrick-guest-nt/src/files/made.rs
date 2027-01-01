@@ -329,7 +329,10 @@ impl Wants<'_> {
     }
     /// All that there is to know of a new one. So nobody has to ask the tree afterwards, which could fail.
     fn comes(&self, seen: &Seen<'_>) -> Result<Attr, NtStatus> {
-        let new = seen.new.ok_or(NtStatus::STATUS_FILE_CORRUPT_ERROR)?;
+        let new = seen
+            .new
+            .as_ref()
+            .ok_or(NtStatus::STATUS_FILE_CORRUPT_ERROR)?;
         Ok(Attr {
             id: new.file,
             kind: self.kind,
@@ -345,7 +348,7 @@ impl Wants<'_> {
 fn seen_entry(seen: &Seen<'_>) -> Option<NameEntry> {
     let entry = match &seen.node {
         Some(node) => node.entry,
-        None => seen.new.map(|new| new.entry),
+        None => seen.new.as_ref().map(|new| new.entry),
     };
     entry.map(|entry| NameEntry(entry.0))
 }
