@@ -1,4 +1,5 @@
-//! The files that somebody has given a program. They lie in the image that comes along, so they never change, and a program can only read them.
+//! The files that somebody has given a program. They lie in the image that comes along, so they never change, and a program can only read them. Those that it makes itself are in a folder in
+//! memory ([`made`]), and have no bytes yet.
 //!
 //! **Nobody waits for another thread here.** An open file has a place where its next read begins, and a hold of a few steps takes the bytes: it reads
 //! the place and adds what will be read. They are copied after that. So two threads never get the same bytes, and a long read lets others have
@@ -15,15 +16,15 @@ use crate::{
     stops::{Over, Stops},
 };
 use carrick_arch::Arch;
-use carrick_files::{Asker, Attr, FileEnd, Kind, ListedEnd, Mark, Name, Node, ReadEnd};
+use carrick_files::{Attr, FileEnd, Finds, Kind, ListedEnd, Mark, Name, Node, ReadEnd};
 use carrick_kernel::Cx;
 use carrick_mem::{AccessError, Pooled, Ref, Space, Sys, Transfer, UserRange};
 use carrick_nt_abi::{
-    FileFacts, FileRights, FolderEntry, IoStatusBlock, Lists, NtHandle, NtServiceId, NtStatus,
-    Opens,
+    FileFacts, FileMarks, FileRights, FolderEntry, IoStatusBlock, Lists, NtHandle, NtServiceId,
+    NtStatus, Opens,
     file::{FOLDER, READ_ONLY},
 };
-use carrick_nt_payload::DRIVE;
+use carrick_nt_payload::{DRIVE, Kept};
 use carrick_nt_user::{Claim, Comes, FileAsked, is_same_name, may_name};
 use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, PositionL, Top, Until};
 use carrick_wire::{Cursor, Racy, bytes_of, index, laid_out, low_half, record, sent, wrong};
@@ -37,10 +38,13 @@ use core::{
 mod asked;
 #[cfg(test)]
 mod lists;
+mod made;
 mod sets;
 #[cfg(test)]
 mod tests;
 pub(crate) use asked::create;
+pub(crate) use made::{Folders, TheFolder};
+use made::{InMemory, Way, number, us};
 
 /// So many names are looked at before others get a turn, however many folders they are in.
 const IN_ONE_STRETCH: u32 = 100;
@@ -83,16 +87,27 @@ impl PathOf {
         self.names.max(1)
     }
 }
-/// Where a file's name is: its folder, and the place in the list just before it. A folder knows itself what it's called, and a file can have many names.
+/// Where a file's name is: its folder, and where it lies there. A folder knows itself what it's called, and a file can have many names.
 struct Listed<S: Sys> {
     above: Node<S>,
-    before: Mark,
+    place: Lies,
+}
+/// Where in its folder a file is.
+#[derive(Clone, Copy)]
+enum Lies {
+    /// In the list right behind this mark. In an image that is true for ever, and whoever has looked for the name has been there anyway.
+    Behind(Mark),
+    /// Where the list has the file's number. In memory one look-up finds a name, and that doesn't say where it lies.
+    ///
+    /// **This is true for as long as a file stays in its folder and has one name there.** Nobody can rename, link or delete anything yet. If a file has gone, nobody finds the number, and that is
+    /// an error. But it says nothing of a file that lies in another folder by then. So whoever builds a rename asks the core for the name of an open file instead, as is done for a folder.
+    ByItsNumber,
 }
 impl<S: Sys> Clone for Listed<S> {
     fn clone(&self) -> Self {
         Listed {
             above: self.above.clone(),
-            before: self.before,
+            place: self.place,
         }
     }
 }
@@ -102,6 +117,7 @@ impl<S: Sys> Clone for Listed<S> {
 /// them can't tell: `CloseHandle` hasn't come back.
 pub(crate) struct File<S: Sys> {
     node: Node<S>,
+    /// As it was opened. Of a file that is true for as long as it's open, because nobody can write. A folder's times change with the names in it, so whoever tells them asks [again](about).
     attr: Attr,
     /// What its handles are good for.
     rights: FileRights,
@@ -109,6 +125,8 @@ pub(crate) struct File<S: Sys> {
     waits: bool,
     /// The drive's own folder. A list of any other one begins with `.` and `..`.
     is_the_drive: bool,
+    /// The folder in memory, if this is the drive: a list of it goes there too.
+    memory: Option<InMemory<S>>,
     path: PathOf,
     /// `None` for a folder.
     listed: Option<Listed<S>>,
@@ -169,15 +187,6 @@ impl<S: Sys> File<S> {
             0
         } else {
             self.next.with(at, |place, _| place.next)
-        }
-    }
-    pub(crate) fn facts(&self) -> FileFacts {
-        FileFacts {
-            len: self.attr.size,
-            number: self.attr.id.nr,
-            changed: since_1601(self.attr.times.written),
-            attributes: attributes(&self.attr),
-            links: if self.is_folder() { 1 } else { self.attr.links },
         }
     }
     fn is_folder(&self) -> bool {
@@ -264,7 +273,7 @@ struct Path {
     there: usize,
 }
 /// Bare: one name in UTF-16, and how many units it has.
-struct OneName {
+pub(crate) struct OneName {
     units: [u16; Name::LONGEST],
     len: usize,
     /// Something was behind it, if only a backslash.
@@ -273,6 +282,13 @@ struct OneName {
     is_last: bool,
 }
 impl OneName {
+    /// Before the first one.
+    const NONE: OneName = OneName {
+        units: [0; Name::LONGEST],
+        len: 0,
+        goes_on: true,
+        is_last: false,
+    };
     /// `None` if it's longer than any name of ours.
     ///
     /// Bare: UTF-16.
@@ -324,7 +340,7 @@ impl Path {
         Ok(())
     }
 }
-/// What has this name in a folder, whatever the size of its letters. So it goes through the whole list.
+/// What has this name in a folder, whatever the size of its letters. So it goes through the whole list, if the folder's tree doesn't know of letters itself.
 ///
 /// Bare: a name in UTF-16, and how many names this call has looked at.
 #[inline(never)]
@@ -334,14 +350,18 @@ fn inside<S: Sys>(
     above: &Node<S>,
     wanted: &[u16],
     looked: &mut u32,
-) -> Result<Option<(Node<S>, Mark)>, Early>
+) -> Result<Option<(Node<S>, Lies)>, Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
+    if above.can().finds == Finds::NamesInAnyLetters {
+        let found = made::named(cx, mine, above, wanted)?;
+        return Ok(found.map(|its| (its, Lies::ByItsNumber)));
+    }
     let mut after = Mark::default();
     loop {
         let got = asks(cx, mine, |cx, until| {
-            let by = &Asker::nobody(&cx.me);
+            let by = &us(&cx.me);
             let found = above.list(&mut cx.at, by, after, until, |at, one| {
                 let its = str::from_utf8(one.name.bytes()).ok();
                 let units = its.into_iter().flat_map(str::encode_utf16);
@@ -371,7 +391,7 @@ where
         })?;
         match got {
             // The place still stands before the name.
-            ControlFlow::Break(found) => return Ok(found.map(|its| (its, after))),
+            ControlFlow::Break(found) => return Ok(found.map(|its| (its, Lies::Behind(after)))),
             ControlFlow::Continue(()) => cx.breathe().map_err(|_| Early::Dying)?,
         }
     }
@@ -387,9 +407,10 @@ where
     let image = me.process.image.as_ref().ok_or(no_drive)?;
     let drive = Name::new(DRIVE.as_bytes()).map_err(|_| no_drive)?;
     let drive = asks(cx, mine, |cx, until| {
-        image.lookup(&mut cx.at, &Asker::nobody(&cx.me), drive, until)
+        image.lookup(&mut cx.at, &us(&cx.me), drive, until)
     })?;
-    begins_at(cx, mine, drive.ok_or(no_drive)?)
+    let memory = me.process.memory(&mut cx.at);
+    begins_at(cx, mine, drive.ok_or(no_drive)?, memory)
 }
 #[inline(never)]
 fn about<S: Sys>(cx: &mut Cx<'_, S>, mine: &Stops<S>, node: &Node<S>) -> Result<Attr, Early>
@@ -397,7 +418,7 @@ where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     asks(cx, mine, |cx, until| {
-        node.attr(&mut cx.at, &Asker::nobody(&cx.me), until)
+        node.attr(&mut cx.at, &us(&cx.me), until)
     })
 }
 /// How far a path has gone.
@@ -408,6 +429,8 @@ struct Here<S: Sys> {
     is_the_drive: bool,
     path: PathOf,
     listed: Option<Listed<S>>,
+    /// The folder in memory, for the step that goes down from the drive.
+    memory: Option<InMemory<S>>,
     /// Bare: how many names this call has looked at.
     looked: u32,
 }
@@ -446,16 +469,25 @@ where
     } else {
         NtStatus::STATUS_OBJECT_NAME_NOT_FOUND
     };
-    let (next, before) = next.ok_or(not_there)?;
+    let (mut next, place) = next.ok_or(not_there)?;
+    if let Some(memory) = &here.memory {
+        memory.goes(Way::Down, &mut next);
+        here.memory = None
+    }
     let above = mem::replace(&mut here.node, next);
     here.attr = about(cx, mine, &here.node)?;
     let is_folder = here.attr.kind == Kind::Folder;
-    here.listed = (!is_folder).then_some(Listed { above, before });
+    here.listed = (!is_folder).then_some(Listed { above, place });
     here.is_the_drive = false;
     here.path.goes_down(name);
     Ok(())
 }
-fn begins_at<S: Sys>(cx: &mut Cx<'_, S>, mine: &Stops<S>, drive: Node<S>) -> Result<Here<S>, Early>
+fn begins_at<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    drive: Node<S>,
+    memory: Option<InMemory<S>>,
+) -> Result<Here<S>, Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
@@ -465,68 +497,78 @@ where
         is_the_drive: true,
         path: PathOf::default(),
         listed: None,
+        memory,
         looked: 0,
     })
+}
+/// Where a way has ended.
+enum Went {
+    /// At what has the path.
+    ToItsEnd,
+    /// Before its last name. Files can be made in this folder, so one question to its tree finds that name or makes it, and nobody comes in between.
+    ToTheLastName,
 }
 /// `refused` is for a path that begins with a backslash. One without letters means the place where it begins, also if that is a file.
 #[inline(never)]
 fn walks<S: Sys>(
     cx: &mut Cx<'_, S>,
     mine: &Stops<S>,
-    here: &mut Here<S>,
+    (here, name): (&mut Here<S>, &mut OneName),
     path: UserRange,
     refused: NtStatus,
-) -> Result<(), Early>
+) -> Result<Went, Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let mut path = Path::of(path);
     let mut is_first = true;
-    let mut name = OneName {
-        units: [0; Name::LONGEST],
-        len: 0,
-        goes_on: true,
-        is_last: false,
-    };
     while name.goes_on {
-        path.next_name(cx, &mut name)?;
+        path.next_name(cx, name)?;
         if name.len == 0 && mem::take(&mut is_first) {
-            return (!name.goes_on).then_some(()).ok_or(refused.into());
+            let is_right = !name.goes_on;
+            return is_right.then_some(Went::ToItsEnd).ok_or(refused.into());
         }
         is_first = false;
         if name.len == 0 && !name.goes_on {
             // A backslash at the end is for folders only.
             let is_right = here.attr.kind == Kind::Folder;
             let not_one = NtStatus::STATUS_NOT_A_DIRECTORY;
-            return is_right.then_some(()).ok_or(not_one.into());
+            return is_right.then_some(Went::ToItsEnd).ok_or(not_one.into());
         }
-        one_down(cx, mine, here, &name)?
+        if name.is_last && here.attr.kind == Kind::Folder && here.node.can().makes.files {
+            return Ok(Went::ToTheLastName);
+        }
+        one_down(cx, mine, here, name)?
     }
-    Ok(())
+    Ok(Went::ToItsEnd)
+}
+/// Where a path is. The program says how long it is, and could say any number. Whoever reads a path never pauses for a long name, so there is a longest one.
+///
+/// Bare: an address and a count of units, as the program has written them.
+fn path_of(path: u64, units: u64) -> Result<UserRange, NtStatus> {
+    /// "A maximum total path length of 32,767 characters" ("Maximum Path Length Limitation").
+    const LONGEST: usize = 32_767;
+    let units = index_of(units);
+    if units > LONGEST && !wrong!(APathHasNoEnd) {
+        return Err(NtStatus::STATUS_OBJECT_NAME_INVALID);
+    }
+    let len = units.checked_mul(size_of::<u16>());
+    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+    len.and_then(|len| range(path, len)).ok_or(nowhere)
 }
 /// Opens what has this path.
-///
-/// The program says how long the path is, and could say any number. Whoever reads a path never pauses for a long name, so there is a longest one.
 pub(crate) fn open<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    /// "A maximum total path length of 32,767 characters" ("Maximum Path Length Limitation").
-    const LONGEST: usize = 32_767;
     let [path, units, first, second] = call.first;
     let asked = FileAsked::of_words([first, second])?;
     asked.kinds_agree()?;
-    let units = index_of(units);
-    if units > LONGEST && !wrong!(APathHasNoEnd) {
-        return Err(NtStatus::STATUS_OBJECT_NAME_INVALID.into());
-    }
-    let len = units.checked_mul(size_of::<u16>());
-    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
-    let path = len.and_then(|len| range(path, len)).ok_or(nowhere)?;
+    let path = path_of(path, units)?;
     let mut here = drive_of(cx, me)?;
     let refused = NtStatus::STATUS_OBJECT_NAME_INVALID;
-    let went = walks(cx, me.stops(), &mut here, path, refused);
-    let (handle, done) = asked::comes_in(cx, me, (went, &here), (asked, GoesAlong::No))?;
+    let what = (asked, GoesAlong::No);
+    let (handle, done) = asked::goes_in(cx, me, &mut here, (path, refused), what)?;
     cx.regs().gives([handle.as_u64(), done as u64]);
     Ok(())
 }
@@ -707,6 +749,7 @@ record! {
     struct Facts {
         len: u64,
         number: u64,
+        made: u64,
         changed: u64,
         attributes: u32,
         links: u32,
@@ -742,9 +785,14 @@ const _: () = {
     laid_out(offset_of!(Entry, takes) == offset_of!(FolderEntry, takes));
     laid_out(size_of::<Entry>() == offset_of!(FolderEntry, attributes));
 };
+/// The marks that somebody has given it. A file of the image has none of its own, and nobody can change it.
+///
 /// Bare: bits, as a program reads them.
 fn attributes(of: &Attr) -> u32 {
-    if of.kind == Kind::Folder {
+    let its = Kept::of(&of.owner).marks;
+    if its != 0 {
+        its
+    } else if of.kind == Kind::Folder {
         FOLDER
     } else {
         READ_ONLY
@@ -773,15 +821,39 @@ where
     let (_, answers) = its.ok_or(Early::Unwritten)?;
     answers(cx, me, call)
 }
+/// What is known of an open file now.
+#[inline(never)]
+pub(crate) fn facts<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    file: &File<S>,
+) -> Result<FileFacts, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let attr = about(cx, mine, &file.node)?;
+    Ok(FileFacts {
+        len: attr.size,
+        number: number(attr.id),
+        made: since_1601(attr.times.made),
+        changed: since_1601(attr.times.written),
+        attributes: attributes(&attr),
+        links: if file.is_folder() { 1 } else { attr.links },
+    })
+}
 /// All that a program can hear of an open file.
-fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
+fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
     let [handle, to, ..] = call.first;
     let file = me.process.file(cx, handle)?;
     let to = probe_writable(cx, to, size_of::<Facts>())?;
-    let its = file.facts();
+    let its = facts(cx, me.stops(), &file)?;
     let facts = Facts {
         len: its.len,
         number: its.number,
+        made: its.made,
         changed: its.changed,
         attributes: its.attributes,
         links: its.links,
@@ -792,19 +864,17 @@ fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(),
 }
 
 /// How many bytes all files take that somebody has given the program, with their names, and its own one. Everything lies in one image, and there is no smaller part that has a size. It ends with a whole block of 2 MiB.
+/// Files in memory have no bytes, and are on the same drive.
 ///
 /// Bare: a count of bytes.
-pub(crate) fn whole_len<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
-    file: &File<S>,
-) -> Result<u64, Early>
+pub(crate) fn whole_len<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>) -> Result<u64, Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
+    let no_drive = NtStatus::STATUS_OBJECT_PATH_NOT_FOUND;
+    let image = me.process.image.as_ref().ok_or(no_drive)?;
     let its = asks(cx, me.stops(), |cx, until| {
-        file.node
-            .whole_tree(&mut cx.at, &Asker::nobody(&cx.me), until)
+        image.whole_tree(&mut cx.at, &us(&cx.me), until)
     })?;
     Ok(its.bytes)
 }
@@ -842,13 +912,9 @@ where
     if room >= u64::from(letters) || wrong!(APathNeedsNoRoom) {
         let len = index(letters.into()).saturating_mul(size_of::<u16>());
         let to = range(to, len).ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;
-        goes_up(
-            cx,
-            me.stops(),
-            (&file.node, file.listed.as_ref()),
-            file.path,
-            to,
-        )?
+        let memory = me.process.memory(&mut cx.at);
+        let from = (&file.node, file.listed.as_ref(), memory.as_ref());
+        goes_up(cx, me.stops(), from, file.path, to)?
     }
     cx.regs().gives([letters.into(), 0]);
     Ok(())
@@ -858,7 +924,7 @@ where
 fn goes_up<S: Sys>(
     cx: &mut Cx<'_, S>,
     mine: &Stops<S>,
-    (from, listed): (&Node<S>, Option<&Listed<S>>),
+    (from, listed, memory): (&Node<S>, Option<&Listed<S>>, Option<&InMemory<S>>),
     path: PathOf,
     mut rest: UserRange,
 ) -> Result<(), Early>
@@ -876,10 +942,15 @@ where
     for nth in 1..=path.deep {
         let wrote = match listed.filter(|_| nth == 1) {
             Some(its) => {
-                node = its.above.clone();
-                a_files_name(cx, mine, its, rest)?
+                let nr = mem::replace(&mut node, its.above.clone()).id().nr;
+                a_files_name(cx, mine, (its, nr), rest)?
             }
-            None => a_folders_name(cx, mine, &mut node, rest)?,
+            None => {
+                if let Some(memory) = memory {
+                    memory.goes(Way::Up, &mut node)
+                }
+                a_folders_name(cx, mine, &mut node, rest)?
+            }
         };
         rest = match wrote {
             Ok(rest) => rest,
@@ -900,36 +971,49 @@ where
 }
 /// What is left before the name.
 type Wrote = Result<UserRange, Pause>;
+/// Bare: the file's number in its tree.
 #[inline(never)]
 fn a_files_name<S: Sys>(
     cx: &mut Cx<'_, S>,
     mine: &Stops<S>,
-    its: &Listed<S>,
+    (its, nr): (&Listed<S>, u64),
     rest: UserRange,
 ) -> Result<Wrote, Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let mut from = if wrong!(AFileHasTheFirstName) {
-        Mark::default()
-    } else {
-        its.before
-    };
-    asks(cx, mine, |cx, until| {
-        let (me, space) = (&cx.me, &*cx.space);
-        let by = &Asker::nobody(me);
-        loop {
-            let ended = (its.above).list(&mut cx.at, by, from, until, |at, one| {
-                let name = str::from_utf8(one.name.bytes()).unwrap_or_default();
-                ControlFlow::Break(before(at, (me, space), rest, name))
-            })?;
-            match ended {
-                ListedEnd::Break(wrote) => return Ok(wrote),
-                ListedEnd::Done => return Err(FileEnd::Damaged),
-                ListedEnd::More(mark) => from = mark,
-            }
+    let (mut from, wanted) = match its.place {
+        Lies::Behind(_) | Lies::ByItsNumber if wrong!(AFileHasTheFirstName) => {
+            (Mark::default(), None)
         }
-    })
+        Lies::Behind(mark) => (mark, None),
+        Lies::ByItsNumber => (Mark::default(), Some(nr)),
+    };
+    let mut looked = 0u32;
+    loop {
+        let ended = asks(cx, mine, |cx, until| {
+            let (me, space) = (&cx.me, &*cx.space);
+            (its.above).list(&mut cx.at, &us(me), from, until, |at, one| {
+                if wanted.is_none_or(|nr| nr == one.nr) {
+                    let name = str::from_utf8(one.name.bytes()).unwrap_or_default();
+                    return ControlFlow::Break(Some(before(at, (me, space), rest, name)));
+                }
+                from = one.mark;
+                looked = looked.saturating_add(1);
+                if looked.is_multiple_of(IN_ONE_STRETCH) && !wrong!(ALongFolderIsOneStep) {
+                    return ControlFlow::Break(None);
+                }
+                ControlFlow::Continue(())
+            })
+        })?;
+        match (ended, its.place) {
+            (ListedEnd::Break(Some(wrote)), _) => return Ok(wrote),
+            (ListedEnd::Break(None), _) => cx.breathe().map_err(|_| Early::Dying)?,
+            (ListedEnd::More(mark), _) => from = mark,
+            (ListedEnd::Done, Lies::Behind(_)) => return Err(no_file(FileEnd::Damaged)),
+            (ListedEnd::Done, Lies::ByItsNumber) => return Err(no_file(FileEnd::Gone)),
+        }
+    }
 }
 /// It goes up to the folder above.
 #[inline(never)]
@@ -943,7 +1027,7 @@ where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let its = asks(cx, mine, |cx, until| {
-        node.called(&mut cx.at, &Asker::nobody(&cx.me), until)
+        node.called(&mut cx.at, &us(&cx.me), until)
     })?;
     let its = its.ok_or(NtStatus::STATUS_FILE_CORRUPT_ERROR)?;
     let name = str::from_utf8(&its.name).unwrap_or_default();
@@ -1011,14 +1095,16 @@ impl Room {
             its.and_then(|at| range(at, len))
                 .ok_or(Pause::Memory(AccessError::Fault { done: 0 }))
         };
-        let changed = since_1601(attr.times.written);
+        let of = &attr.times;
+        let [made, read, changed, touched] =
+            [of.made, of.read, of.written, of.changed].map(since_1601);
         let entry = Entry {
             next: 0,
             place: 0,
-            made: changed,
-            read: changed,
+            made,
+            read,
             changed,
-            touched: changed,
+            touched,
             len: attr.size,
             takes: attr.size,
         };
@@ -1135,7 +1221,7 @@ where
             if wrong!(AListGetsWhatComesLater) {
                 return Ok(Mark::LAST);
             }
-            (file.node).last_mark(&mut cx.at, &Asker::nobody(&cx.me), until)
+            (file.node).last_mark(&mut cx.at, &us(&cx.me), until)
         })?,
     };
     let mut is_full = false;
@@ -1144,7 +1230,7 @@ where
         next = next.max(DOTS)
     }
     while next < DOTS && !is_full {
-        let mine = file.attr;
+        let mine = about(cx, mine, &file.node)?;
         let dots = iter::repeat_n(u16::from(b'.'), index(next.saturating_add(1)));
         match room.adds(&mut cx.at.lend(), (&cx.me, &cx.space), dots, &mine) {
             Ok(()) => next = next.saturating_add(1),
@@ -1187,9 +1273,10 @@ where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let mut looked = 0u32;
+    let memory = file.memory.as_ref();
     asks(cx, mine, |cx, until| {
         let (me, space) = (&cx.me, &*cx.space);
-        let by = &Asker::nobody(me);
+        let by = &us(me);
         let after = next.saturating_sub(DOTS);
         // A program can move a folder's place too, and behind the last name there is nothing.
         let after = if wrong!(AnyPlaceIsInAList) {
@@ -1210,7 +1297,14 @@ where
                 FileEnd::Gone
             };
             let its = file.node.lookup(at, by, one.name, until);
-            match its.and_then(|its| its.ok_or(gone)?.attr(at, by, until)) {
+            let its = its.and_then(|its| {
+                let mut its = its.ok_or(gone)?;
+                if let Some(memory) = memory {
+                    memory.goes(Way::Down, &mut its)
+                }
+                its.attr(at, by, until)
+            });
+            match its {
                 Ok(attr) => {
                     let name = str::from_utf8(one.name.bytes()).unwrap_or("?");
                     if let Err(why) = room.adds(at, (me, space), name.encode_utf16(), &attr) {

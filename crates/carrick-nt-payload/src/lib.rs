@@ -15,8 +15,8 @@
 pub mod mistakes;
 
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
-use carrick_wire::{Cursor, MOST_BYTES, Writer, index, must, record, wrong};
-use core::iter;
+use carrick_wire::{Cursor, MOST_BYTES, Writer, image::OwnerBytes, index, must, record, wrong};
+use core::{iter, num::NonZeroU32};
 
 /// The one part that only one launch has: what the program is told, at this address and so long. `None` if no program can have it there.
 ///
@@ -38,6 +38,52 @@ pub const PROGRAM: &str = "program";
 pub const CLOCK: u64 = 0x7ffe_0000;
 /// Where a program finds the files that somebody has given it. It's a folder of the image, so nobody can get out of it to [`PROGRAM`].
 pub const DRIVE: &str = "c";
+/// The folder of the drive in which a program can make files and folders: `C:\t`. In the image it's an empty folder whose [`Kept::most`] is there, and the kernel puts one in memory in its
+/// place.
+pub const IN_MEMORY: &str = "t";
+
+record! {
+    /// [`Kept`], as the core has it. It only carries these bytes.
+    ///
+    /// Bare: as there, and 0 for nothing.
+    struct Words {
+        marks: u32,
+        most: u32,
+        /// Always 0, so that they can mean something one day.
+        nothing: u64,
+        nothing_either: u64,
+    }
+}
+/// What we keep at a file or a folder, beside all that the core knows of it. A file of an image has nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    /// Its marks. 0 for something in an image, where nobody says any.
+    ///
+    /// Bare: bits, as a program reads them.
+    pub marks: u32,
+    /// So many files and folders can be made in the folder that comes in the place of this one. `None` if none comes.
+    ///
+    /// Bare: a count of files and folders.
+    pub most: Option<NonZeroU32>,
+}
+impl Kept {
+    /// Somebody else may have written them, and any bytes mean something here.
+    pub fn of(bytes: &OwnerBytes) -> Kept {
+        let Words { marks, most, .. } = bytes.read();
+        let most = NonZeroU32::new(most);
+        Kept { marks, most }
+    }
+}
+impl From<Kept> for OwnerBytes {
+    fn from(its: Kept) -> OwnerBytes {
+        OwnerBytes::of(&Words {
+            marks: its.marks,
+            most: its.most.map_or(0, NonZeroU32::get),
+            nothing: 0,
+            nothing_either: 0,
+        })
+    }
+}
 
 record! {
     /// Then come the parts, and then the launch's own bytes. Nothing follows those.

@@ -26,6 +26,14 @@ pub enum There {
     /// With these marks.
     File(FileMarks),
 }
+/// What can become of names where something is opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewNames {
+    /// All that is there stays, and nothing new comes.
+    Never,
+    /// New files and folders can come. What is there stays as it is, for now.
+    Come,
+}
 /// What has been done. The status block has this number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -51,6 +59,16 @@ impl FileDone {
     }
 }
 impl FileAsked {
+    /// Whether something new comes if nobody has the name.
+    pub fn may_make(self) -> bool {
+        match self.how {
+            Disposition::Open | Disposition::Overwrite => false,
+            Disposition::Create
+            | Disposition::OpenOrCreate
+            | Disposition::OverwriteOrCreate
+            | Disposition::Supersede => true,
+        }
+    }
     /// The marks that the file gets if it's new or written over.
     pub const fn marks(self) -> FileMarks {
         self.marks
@@ -67,6 +85,14 @@ impl FileAsked {
             how: Disposition::Open,
             options,
             marks: FileMarks::of(0),
+        }
+    }
+    /// A new folder, for `CreateDirectoryW`. Nobody has it open afterwards, so it counts for nobody.
+    pub fn to_make_a_folder() -> FileAsked {
+        let options = OpenOptions::A_FOLDER.with(OpenOptions::WAITS);
+        FileAsked {
+            how: Disposition::Create,
+            ..FileAsked::to_open(FileRights::TO_ASK, FileShares::ALL, options)
         }
     }
     /// Bare: arguments of `NtCreateFile`: the rights, the marks, the shares, the disposition and the options.
@@ -139,15 +165,8 @@ impl FileAsked {
     /// What becomes of it, or why nothing does. Only sharing is asked after this.
     pub fn finds(self, there: Option<There>) -> Result<FileDone, NtStatus> {
         let done = match there {
-            None => match self.how {
-                Disposition::Open | Disposition::Overwrite => {
-                    return Err(NtStatus::STATUS_OBJECT_NAME_NOT_FOUND);
-                }
-                Disposition::Create
-                | Disposition::OpenOrCreate
-                | Disposition::OverwriteOrCreate
-                | Disposition::Supersede => FileDone::Created,
-            },
+            None if self.may_make() => FileDone::Created,
+            None => return Err(NtStatus::STATUS_OBJECT_NAME_NOT_FOUND),
             Some(There::Folder) => self.finds_a_folder()?,
             Some(There::File(marks)) => self.finds_a_file(marks)?,
         };
@@ -156,14 +175,23 @@ impl FileAsked {
         }
         Ok(done)
     }
-    /// Nobody can change a file yet, or make one or delete one. So whoever wants that hears it as one who may not, before anybody asks who shares the file. The answer is what the handle is good for.
+    /// [`may_here`](Self::may_here) in a place where nothing changes.
+    pub fn only_reads(self, done: FileDone) -> Result<FileRights, NtStatus> {
+        self.may_here(done, NewNames::Never)
+    }
+    /// Nobody can write to a file yet or delete one, and a new one comes only where the place allows it. So whoever wants that hears it as one who may not, before anybody asks who shares the file. The answer is what the handle is good for.
     ///
     /// On Windows a read-only file can be opened to delete it. Not here: a yes that nobody keeps would be worse.
-    pub fn only_reads(self, done: FileDone) -> Result<FileRights, NtStatus> {
+    pub fn may_here(self, done: FileDone, new: NewNames) -> Result<FileRights, NtStatus> {
         let rights = self.rights.for_what_stays();
-        let changes = rights.has_one_of(FileRights::TO_CHANGE)
-            || self.options.has(OpenOptions::GOES_WITH_ITS_HANDLE)
-            || done != FileDone::Opened;
+        let comes = match new {
+            NewNames::Never => wrong!(NewNamesComeAnywhere) && done == FileDone::Created,
+            NewNames::Come => done == FileDone::Created,
+        };
+        // As soon as a file has bytes and can go, its place says so, and this is the line that hears it.
+        let wants_more = rights.has_one_of(FileRights::TO_CHANGE)
+            || self.options.has(OpenOptions::GOES_WITH_ITS_HANDLE);
+        let changes = wants_more || (done != FileDone::Opened && !comes);
         if changes && !wrong!(AHandleMayChangeAFile) {
             return Err(NtStatus::STATUS_ACCESS_DENIED);
         }

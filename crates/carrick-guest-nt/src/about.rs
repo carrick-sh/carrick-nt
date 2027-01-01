@@ -1,7 +1,7 @@
 //! What a program asks about its machine, itself and its handles.
 use crate::{
     door::{Early, fifth, index_of, not_copied, probe_writable, range, says_status},
-    files::{File, whole_len},
+    files::{File, facts, whole_len},
     nt::NtThread,
     objects::{self, Allows, GoesAlong, Object, Room},
     pipe_names::{self, Local},
@@ -14,7 +14,6 @@ use carrick_nt_abi::{
     GuestVa, HandleKind, IoStatusBlock, NtHandle, NtServiceId, NtStatus, Opens, ProcessUse,
     ProgramTimes, VOLUME_NUMBER, file::FOLDER,
 };
-use carrick_sync::{At, Top};
 use carrick_wire::{Cursor, Racy, bytes_of, laid_out, low_half, must, record, wrong};
 use core::mem::offset_of;
 
@@ -440,7 +439,7 @@ impl OfAHandle {
                 its: rights_of(its),
             })),
             (OfAHandle::Mode, _) => Ok(Says::Bits(Bits { its: mode_of(its) })),
-            (OfAHandle::All, Object::File(file)) => Ok(Says::All(all_of(&mut cx.at, file, its))),
+            (OfAHandle::All, Object::File(file)) => all_of(cx, me, file, its),
             (OfAHandle::Volume, Object::File(_)) => Ok(Says::Volume(Volume {
                 made: 0,
                 number: VOLUME_NUMBER,
@@ -448,9 +447,7 @@ impl OfAHandle {
                 has_numbers: 0,
                 unused: 0,
             })),
-            (OfAHandle::Size, Object::File(file)) => {
-                Ok(Says::Size(size_of_all(whole_len(cx, me, file)?)))
-            }
+            (OfAHandle::Size, Object::File(_)) => Ok(Says::Size(size_of_all(whole_len(cx, me)?))),
             (OfAHandle::Device, _) => Ok(Says::Device(device_of(its))),
             (OfAHandle::All, Object::Nothing(_)) => refused(NtStatus::STATUS_INVALID_INFO_CLASS),
             (OfAHandle::Volume | OfAHandle::Size, Object::Nothing(_)) => {
@@ -462,7 +459,7 @@ impl OfAHandle {
         }
     }
 }
-/// **All of it is in use, and nothing is free:** nobody can write there. The unit is our own choice, because an image has none: a page, and sectors as on most disks. The last unit counts as a
+/// **All of it is in use, and nothing is free:** nobody can write to the image, and this says nothing of a folder in memory. The unit is our own choice, because an image has none: a page, and sectors as on most disks. The last unit counts as a
 /// whole one.
 ///
 /// Bare: a count of bytes.
@@ -521,11 +518,21 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
         | Object::Job(_) => 0,
     }
 }
-fn all_of<S: Sys>(at: &mut At<'_, Top>, file: &File<S>, its: &Object<S>) -> All {
-    let (facts, path) = (file.facts(), file.path());
+#[inline(never)]
+fn all_of<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    file: &File<S>,
+    its: &Object<S>,
+) -> Result<Says, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let facts = facts(cx, me.stops(), file)?;
+    let path = file.path();
     let is_folder = facts.attributes & FOLDER != 0;
-    All {
-        made: facts.changed,
+    Ok(Says::All(All {
+        made: facts.made,
         read: facts.changed,
         written: facts.changed,
         changed: facts.changed,
@@ -538,7 +545,7 @@ fn all_of<S: Sys>(at: &mut At<'_, Top>, file: &File<S>, its: &Object<S>) -> All 
         number: facts.number,
         extended_len: 0,
         rights: rights_of(its),
-        place: file.place(at),
+        place: file.place(&mut cx.at),
         mode: mode_of(its),
         aligned: 0,
         name_len: path.letters().saturating_mul(2),
@@ -548,7 +555,7 @@ fn all_of<S: Sys>(at: &mut At<'_, Top>, file: &File<S>, its: &Object<S>) -> All 
         } else {
             path.letter
         },
-    }
+    }))
 }
 /// The kinds are `FILE_DEVICE_NAMED_PIPE`, `FILE_DEVICE_NULL` and `FILE_DEVICE_DISK`. The other numbers are what Windows says of them (`node_reads.json`, and of a pipe `node_reads-pipes.json`).
 fn device_of<S: Sys>(its: &Object<S>) -> Device {

@@ -1,6 +1,6 @@
 //! Every line of `open_rules.json` about dispositions, kinds, marks, rights and sharing is read here, and the rules have to say the same. A line that nobody understands is an error too.
 use carrick_nt_abi::{FileMarks, FileRights, FileShares, NtStatus};
-use carrick_nt_user::{Claim, Comes, FileAsked, FileDone, Openers, There, may_name};
+use carrick_nt_user::{Claim, Comes, FileAsked, FileDone, NewNames, Openers, There, may_name};
 
 const RECORDED: &str = include_str!("../../../tests/oracle/receipts/open_rules.json");
 /// All lines of the program, as it has written them.
@@ -407,7 +407,7 @@ fn sharing_is_asked_last() {
         assert_eq!(said(done), theirs, "{marks:#x}: {what}")
     }
 }
-/// Ours, and not Windows': all files stay as they are. Whoever wants a handle to change one hears that he may not.
+/// Ours, and not Windows': all files stay as they are, and new ones come only where there is a place for them. Whoever wants a handle to change one hears that they may not.
 #[test]
 fn nobody_changes_a_file_yet() {
     let refused = Err(NtStatus::STATUS_ACCESS_DENIED);
@@ -448,8 +448,25 @@ fn nobody_changes_a_file_yet() {
         FileDone::Overwritten,
         FileDone::Superseded,
     ] {
-        assert_eq!(opened(READ).only_reads(done), refused, "{done:?}")
+        assert_eq!(
+            opened(READ).only_reads(done),
+            refused,
+            "a new one: {done:?}"
+        )
     }
+    // In the folder in memory new ones come, and nothing else.
+    let here = |rights, done| opened(rights).may_here(done, NewNames::Come);
+    let reads = Ok(FileRights::of(READ | WAIT));
+    assert_eq!(here(READ, FileDone::Created), reads, "a new one");
+    assert_eq!(here(READ, FileDone::Opened), reads);
+    for done in [FileDone::Overwritten, FileDone::Superseded] {
+        assert_eq!(here(READ, done), refused, "{done:?}")
+    }
+    let writes = here(right("write"), FileDone::Created);
+    assert_eq!(
+        writes, refused,
+        "a new file, and somebody wants to write to it"
+    );
     let goes = asks(READ | DELETE | WAIT, 0x80, 1, WAITS | 0x1000).expect("it may ask for that");
     assert_eq!(
         goes.only_reads(FileDone::Opened),

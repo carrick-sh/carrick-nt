@@ -110,7 +110,7 @@ fn not_there(why: AccessError) -> StartError {
     }
 }
 /// Only this program ends, whatever is wrong with its file.
-fn refused(why: FileEnd) -> StartError {
+pub(crate) fn refused(why: FileEnd) -> StartError {
     check(!wrong!(ADamagedFileIsFatal), "every file can be read");
     match why {
         FileEnd::Ended(_) => StartError::Killed,

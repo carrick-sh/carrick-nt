@@ -1,11 +1,11 @@
-//! Files that go along with a program. It finds them on its drive `C:`, and can only read them.
+//! Files that go along with a program. It finds them on its drive `C:`, and can only read them. Beside them there can be one folder in memory, in which it makes its own.
 use crate::BadProgram;
 use carrick_arch::PAGE;
-use carrick_nt_payload::{DRIVE, PROGRAM};
+use carrick_nt_payload::{DRIVE, IN_MEMORY, Kept, PROGRAM};
 use carrick_nt_user::{LONGEST_PATH, Spot, WholePath, is_a_name, large_name, names_no_folder};
 use carrick_wire::{
     WallTime, bytes_of,
-    image::{Facts, Name, NameNr, NodeNr, OwnerBytes, PackedHead, PackedName, PackedNode, Sizes},
+    image::{Facts, Name, NameNr, NodeNr, PackedHead, PackedName, PackedNode, Sizes},
     wrong,
 };
 use std::{
@@ -13,6 +13,7 @@ use std::{
     error::Error,
     fmt,
     io::{Seek, SeekFrom, Write},
+    num::NonZeroU32,
 };
 
 /// A folder and all that is in it: what a program finds in `C:\`.
@@ -35,6 +36,8 @@ pub struct Folder {
 enum Entry {
     File(Vec<u8>),
     Folder(Folder),
+    /// It begins empty, and has room for so many files and folders.
+    InMemory(NonZeroU32),
 }
 /// Why a file can't be in a folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +48,8 @@ pub enum BadPath {
     Twice(String),
     /// Something should be in there, and it's a file.
     NoFolder(String),
+    /// Something should be in there, and it's the folder in memory. That begins empty.
+    BeginsEmpty(String),
     /// More than 256 folders would be inside each other.
     TooDeep,
 }
@@ -54,6 +59,7 @@ impl fmt::Display for BadPath {
             BadPath::Name(name) => write!(f, "no file for Windows can be called {name:?}"),
             BadPath::Twice(name) => write!(f, "two files are called {name:?}, as Windows sees it"),
             BadPath::NoFolder(name) => write!(f, "{name:?} is a file, and no folder"),
+            BadPath::BeginsEmpty(name) => write!(f, "{name:?} is in memory, and begins empty"),
             BadPath::TooDeep => write!(f, "only {DEEPEST} folders can be inside each other"),
         }
     }
@@ -66,7 +72,7 @@ const DEEPEST: usize = 256;
 impl fmt::Debug for Folder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let all = self.all.values().map(|(name, what)| match what {
-            Entry::File(_) => (name, None),
+            Entry::File(_) | Entry::InMemory(_) => (name, None),
             Entry::Folder(its) => (name, Some(its)),
         });
         f.debug_map().entries(all).finish()
@@ -93,6 +99,34 @@ impl Folder {
     pub fn folder(&mut self, path: &str) -> Result<(), BadPath> {
         self.goes(path).map(drop)
     }
+    /// **The folder `C:\t` is in memory, and the program can make files and folders in it.** Call this on the folder that the program finds as `C:\`.
+    ///
+    /// It begins empty for each launch. The programs that this one starts find the same folder, and nobody else does. It's gone with the last of them. `most` says how many files and folders
+    /// can be in it, and whoever wants one more hears that the disk is full. Its name and what the kernel keeps of each count as the program's memory.
+    ///
+    /// **A file there has no bytes yet:** a program can make one, and whoever wants to write to it is refused.
+    ///
+    /// ```
+    /// use carrick_nt::{BadPath, Folder};
+    /// let most = 1_000.try_into()?;
+    /// let mut files = Folder::default();
+    /// files.in_memory(most)?;
+    /// // The name is taken now, in any letters, and nobody puts anything there.
+    /// assert_eq!(files.in_memory(most), Err(BadPath::Twice("t".into())));
+    /// assert_eq!(files.file("T/a.txt", b"".as_slice()), Err(BadPath::BeginsEmpty("T".into())));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// Bare: a count of files and folders.
+    pub fn in_memory(&mut self, most: NonZeroU32) -> Result<(), BadPath> {
+        let key = key(IN_MEMORY)?;
+        if self.all.contains_key(&key) && !wrong!(AFolderInMemoryHidesFiles) {
+            return Err(BadPath::Twice(IN_MEMORY.into()));
+        }
+        let what = Entry::InMemory(most);
+        self.all.insert(key, (IN_MEMORY.into(), what));
+        Ok(())
+    }
     /// The file with this name in the folder that these names lead to, and how its name is written. Large and small letters are the same.
     ///
     /// Bare: what is in the file.
@@ -107,7 +141,7 @@ impl Folder {
         }
         match here.all.get(&key(name).ok()?)? {
             (name, Entry::File(bytes)) => Some((name, bytes)),
-            (_, Entry::Folder(_)) => None,
+            (_, Entry::Folder(_) | Entry::InMemory(_)) => None,
         }
     }
     /// Only the outermost folder is ever asked.
@@ -123,6 +157,7 @@ impl Folder {
             here = match next {
                 Entry::Folder(next) => next,
                 Entry::File(_) => return Err(BadPath::NoFolder(name.into())),
+                Entry::InMemory(_) => return Err(BadPath::BeginsEmpty(name.into())),
             }
         }
         Ok(here)
@@ -136,6 +171,7 @@ impl From<&Folder> for Folders {
         let all = of.all.iter().filter_map(|(key, (_, what))| match what {
             Entry::File(_) => None,
             Entry::Folder(its) => Some((key.clone(), its.into())),
+            Entry::InMemory(_) => Some((key.clone(), Folders::default())),
         });
         Folders(all.collect())
     }
@@ -194,6 +230,7 @@ fn key(name: &str) -> Result<Vec<u16>, BadPath> {
 enum What<'a> {
     File(&'a [u8]),
     Folder(&'a Folder),
+    InMemory(NonZeroU32),
     /// The program's file is there too, where no path of a program leads.
     Root,
 }
@@ -230,12 +267,13 @@ pub(crate) fn pack(
         here = nr.next();
         let first = next_name;
         let mut inside: Vec<(&str, What<'_>)> = match node.what {
-            What::File(_) => Vec::new(),
+            What::File(_) | What::InMemory(_) => Vec::new(),
             What::Root => vec![(DRIVE, What::Folder(files)), (PROGRAM, What::File(program))],
             What::Folder(its) => {
                 let all = its.all.values().map(|(name, what)| match what {
                     Entry::File(bytes) => (&**name, What::File(bytes)),
                     Entry::Folder(its) => (&**name, What::Folder(its)),
+                    Entry::InMemory(most) => (&**name, What::InMemory(*most)),
                 });
                 all.collect()
             }
@@ -278,8 +316,7 @@ pub(crate) fn pack(
         links,
         runnable: true,
         modified: WallTime(0),
-        // Nobody asks whose it is.
-        owner: OwnerBytes::of(&[0u64; 3]),
+        owner: Kept::default().into(),
     };
     into.write_all(bytes_of(&head))?;
     for (node, from, first, many, folders) in &nodes {
@@ -288,8 +325,12 @@ pub(crate) fn pack(
                 let at = head.data_at().saturating_add(*from);
                 PackedNode::file(facts(1), at, bytes.len() as u64)
             }
-            What::Folder(_) | What::Root => {
-                let facts = facts(folders.saturating_add(2));
+            What::Folder(_) | What::InMemory(_) | What::Root => {
+                let mut facts = facts(folders.saturating_add(2));
+                if let What::InMemory(most) = node.what {
+                    let (marks, most) = (0, Some(most));
+                    facts.owner = Kept { marks, most }.into()
+                }
                 PackedNode::folder(facts, *first, *many, node.above, node.own)
             }
         };
