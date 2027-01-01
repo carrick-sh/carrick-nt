@@ -748,4 +748,24 @@ carrick_wire::mistakes! {
     ANewFileForgetsItsMarks => ["carrick-nt a_new_file_has_the_marks_that_somebody_says" says "read-only"];
     /// A new file is there, and its maker has it open only in a hold after that.
     ANewFileIsOpenLater => ["carrick-nt nobody_comes_between_a_new_file_and_its_maker" says "somebody has the file before its maker"];
+    /// A socket is closed in the middle of its bind, and the port stays taken for ever.
+    NobodyLooksForAClose => [
+        "carrick-guest-nt sockets::model::a_close_in_the_middle_of_a_bind" says "a closed socket has a port",
+        "carrick-guest-nt sockets::tests::a_close_while_the_port_is_taken" says "a closed socket is bound"];
+    /// Two threads bind one socket, and it has two addresses.
+    NobodyHasTheTurnOfABind => ["carrick-guest-nt sockets::model::two_binds_of_one_socket" says "a socket has two addresses"];
+    /// A program closes one of two handles of a server, and somebody else gets the port.
+    TheFirstCloseFreesAPort => [
+        "carrick-guest-nt sockets::model::a_copy_keeps_the_port" says "the other handle is there",
+        "carrick-nt a_port_is_taken_until_the_last_handle_goes" says "a socket with an address has a claim"];
+    /// A program is ended, and nobody gets its port for as long as others run.
+    AnEndedProgramKeepsItsPorts => ["carrick-nt an_ended_program_has_no_port" says "a socket has gone, and still has a port"];
+    /// A function that is only for sockets closes a file.
+    ASocketsCloseTakesAnything => ["carrick-nt what_sockets_refuse" says "an event is closed as a socket"];
+    /// A server wants its port alone and together with others, and nobody says that it can't have both.
+    ASocketHasTwoWishes => ["carrick-nt what_sockets_refuse" says "and together"];
+    /// A program makes sockets without end, and none of them counts.
+    ASocketCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many sockets fit"];
+    /// The same for ports.
+    ATakenPortCountsForNobody => ["carrick-nt a_taken_port_counts_too" says "so many bound sockets fit"];
 }

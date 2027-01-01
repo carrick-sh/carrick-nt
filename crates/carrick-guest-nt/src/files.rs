@@ -553,6 +553,7 @@ fn file_of<S: Sys>(its: Object<S>) -> Result<Ref<File<S>>, NtStatus> {
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Socket(_)
         | Object::Job(_)
         | Object::Nothing(_)
         | Object::ReadEnd(_)
@@ -725,6 +726,7 @@ where
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Socket(_)
         | Object::Job(_)) => file_of(its)?,
     };
     let letters = file.path.letters();

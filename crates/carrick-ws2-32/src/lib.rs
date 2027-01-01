@@ -1,5 +1,5 @@
 //! Clean-room in-guest ws2_32.dll for Carrick NT: how a program begins with sockets, what its machine is called, and what names and addresses mean on a machine without a
-//! network. There are no sockets yet.
+//! network. There are sockets with an address, and nobody can connect yet.
 //!
 //! **A function is exported only if a program on our way calls it, and real Windows has been asked about it** (`every_export_has_its_question`).
 
@@ -7,12 +7,14 @@
 #![no_std]
 
 use carrick_nt_abi::{
-    AddressInfo, GuestVa, MachineName, Peb, RtlUserProcessParameters, SocketAddress4,
-    SocketAddress6, SocketsBegin, SocketsVersion, Teb, Win32Error,
+    AddressInfo, GuestVa, MachineName, NtHandle, NtStatus, Peb, ProtocolRecord,
+    RtlUserProcessParameters, SocketAddress4, SocketAddress6, SocketOptions, SocketsBegin,
+    SocketsVersion, Teb, Win32Error,
 };
 use carrick_nt_user::{
-    gives_name, limits, looks_up, shape, speaks, tells_names, why_no_socket, Address, CalledAs,
-    HasBegun, InMemory, Plain, Rooms, Said, Shape, Shared64, WhichText,
+    gives_name, limits, lists_streams, looks_up, protocol_record, shape, speaks, takes_flags,
+    tells_names, why_no_socket, Address, CalledAs, HasBegun, InMemory, OptionId, Plain, Rooms,
+    Said, Shape, Shared64, Sockets, WantsSocket, WhichText,
 };
 use core::panic::PanicInfo;
 
@@ -21,6 +23,13 @@ extern "system" {
     fn carrick_ends_now(exit_status: u32) -> !;
     fn carrick_heap_take(len: u64, zeros: u32) -> GuestVa;
     fn carrick_heap_back(block: GuestVa) -> u32;
+    fn carrick_make_socket(along: u32, to: *mut NtHandle) -> NtStatus;
+    fn carrick_close_socket(socket: NtHandle) -> NtStatus;
+    fn carrick_bind_socket(socket: NtHandle, address: GuestVa, len: u32) -> NtStatus;
+    fn carrick_tell_socket_address(socket: NtHandle, to: *mut [u32; 2]) -> NtStatus;
+    fn carrick_tell_socket(socket: NtHandle, to: *mut SocketOptions) -> NtStatus;
+    fn carrick_set_socket(socket: NtHandle, one: u32, to: u32) -> NtStatus;
+    fn carrick_listen(socket: NtHandle, queue: i32) -> NtStatus;
 }
 
 // Where a library begins and ends, for the linker, and what the compiler calls for memory. They are assembler because a Rust function with a name of its own would be exported too, and
@@ -135,77 +144,309 @@ pub extern "system" fn WSACleanup() -> i32 {
     }
 }
 
-/// Says of every address family that there are no sockets of it, as Windows does for one that doesn't exist, or that the program hasn't begun yet (`first_calls.json`).
+/// "INVALID_SOCKET".
+const NONE: u64 = u64::MAX;
+/// 0, or "SOCKET_ERROR" and the last error. A yes takes the last error away (`socket_meets.json`).
+fn tells(done: Result<(), Win32Error>) -> i32 {
+    // SAFETY: each thread begins with its block there.
+    unsafe { *last_error() = done.err().unwrap_or(Win32Error::NONE) }
+    match done {
+        Ok(()) => 0,
+        Err(_) => -1,
+    }
+}
+fn heard(status: NtStatus) -> Result<(), Win32Error> {
+    match status {
+        NtStatus::STATUS_SUCCESS => Ok(()),
+        why => Err(Win32Error::of_a_socket(why)),
+    }
+}
+/// The handle of a socket, as far as a library knows: the kernel says whether it's one. Whoever hasn't begun hears that first (`node_names.json`).
+fn named(its: u64) -> Result<NtHandle, Win32Error> {
+    match has_begun() {
+        HasBegun::Yes => Ok(NtHandle::from_raw(its)),
+        begun => Err(why_no_socket(begun)),
+    }
+}
+/// What a socket remembers, or that there is none. Whatever else is wrong with a call comes after that.
+fn remembers(its: u64) -> Result<(NtHandle, SocketOptions), Win32Error> {
+    let its = named(its)?;
+    let mut options = SocketOptions::NONE;
+    // SAFETY: the place is ours.
+    heard(unsafe { carrick_tell_socket(its, &mut options) })?;
+    Ok((its, options))
+}
+fn makes(wants: WantsSocket, along: u32) -> u64 {
+    let mut handle = NtHandle::from_raw(NONE);
+    let done = wants.opens(has_begun(), Sockets::NOW);
+    // SAFETY: the place is ours.
+    let done = done.and_then(|()| heard(unsafe { carrick_make_socket(along, &mut handle) }));
+    tells(done);
+    match done {
+        Ok(()) => handle.as_u64(),
+        Err(_) => NONE,
+    }
+}
+
+/// Makes a socket for streams over IPv4. Of everything else it says that there is none ([`WantsSocket::opens`]).
 ///
-/// Who calls it: libuv asks for one as it starts, to learn something about it, and goes on without it (`deps/uv/src/win/winsock.c` in Node v26.15.1).
+/// Who calls it: libuv asks for one as it starts, to learn something about it (`deps/uv/src/win/winsock.c` in Node v26.15.1).
 ///
 /// Citations:
 /// - Microsoft Learn: socket function
 #[no_mangle]
-pub extern "system" fn socket(_family: i32, _kind: i32, _protocol: i32) -> u64 {
-    // "INVALID_SOCKET".
-    const NONE: u64 = u64::MAX;
-    // SAFETY: each thread begins with its block there.
-    unsafe {
-        *last_error() = match has_begun() {
-            HasBegun::Yes => Win32Error::SOCKETS_NO_FAMILY,
-            HasBegun::No => Win32Error::SOCKETS_NOT_BEGUN,
-        }
+pub extern "system" fn socket(family: i32, kind: i32, protocol: i32) -> u64 {
+    makes(
+        WantsSocket {
+            family,
+            kind,
+            protocol,
+        },
+        1,
+    )
+}
+/// The same, and the program says more of it. Only these three numbers and two flags are written: that reads and writes go on after their calls, as all of ours can, and that no new program gets it.
+///
+/// Who calls it: Go's package `net` (`internal/poll` and `net/sock_windows.go`, Go 1.27.5).
+///
+/// Citations:
+/// - Microsoft Learn: WSASocketW function
+#[no_mangle]
+pub extern "system" fn WSASocketW(
+    family: i32,
+    kind: i32,
+    protocol: i32,
+    record: GuestVa,
+    group: u32,
+    flags: u32,
+) -> u64 {
+    const STAYS: u32 = 0x80;
+    let wants = WantsSocket {
+        family,
+        kind,
+        protocol,
+    };
+    let more = match takes_flags(flags) {
+        Ok(()) if record.is_null() && group == 0 => Ok(()),
+        Ok(()) => Err(Win32Error::SOCKETS_UNWRITTEN),
+        why => why,
+    };
+    if let (Ok(()), Err(why)) = (wants.opens(has_begun(), Sockets::NOW), more) {
+        tells(Err(why));
+        return NONE;
     }
-    NONE
+    makes(wants, u32::from(flags & STAYS == 0))
 }
-/// Says no: whatever number the program has, no socket has it. Nothing of the program's is read or written. Each of these five is as `node_names.json` has it.
-fn is_no_socket() -> i32 {
-    // SAFETY: each thread begins with its block there.
-    unsafe { *last_error() = why_no_socket(has_begun()) }
-    // "SOCKET_ERROR".
-    -1
-}
+/// Closes a socket, and nothing else.
+///
 /// Who calls it: libuv, wherever it's done with a socket (`uv__tcp_close` in `deps/uv/src/win/tcp.c` in Node v26.15.1).
 ///
 /// Citations:
 /// - Microsoft Learn: closesocket function
 #[no_mangle]
-pub extern "system" fn closesocket(_its: u64) -> i32 {
-    is_no_socket()
+pub extern "system" fn closesocket(its: u64) -> i32 {
+    // SAFETY: the kernel looks at the handle.
+    tells(named(its).and_then(|its| heard(unsafe { carrick_close_socket(its) })))
 }
+/// Gives a socket an address. The kernel reads it, and says what is wrong with it.
+///
 /// Who calls it: libuv, before a server listens (`uv__tcp_try_bind` in `deps/uv/src/win/tcp.c` in Node v26.15.1).
 ///
 /// Citations:
 /// - Microsoft Learn: bind function
 #[no_mangle]
-pub extern "system" fn bind(_its: u64, _address: *const SocketAddress4, _len: i32) -> i32 {
-    is_no_socket()
+pub extern "system" fn bind(its: u64, address: GuestVa, len: i32) -> i32 {
+    // SAFETY: the kernel looks at both.
+    tells(
+        named(its).and_then(|its| heard(unsafe { carrick_bind_socket(its, address, len as u32) })),
+    )
 }
+/// Others may come to a socket. Nobody has written that yet, so whoever could is told that the socket doesn't support it.
+///
+/// Who calls it: libuv, for a server (`uv__tcp_listen` in `deps/uv/src/win/tcp.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: listen function
+#[no_mangle]
+pub extern "system" fn listen(its: u64, queue: i32) -> i32 {
+    // SAFETY: the kernel looks at the handle.
+    tells(named(its).and_then(|its| heard(unsafe { carrick_listen(its, queue) })))
+}
+/// The address of a socket.
+///
 /// Who calls it: libuv, for a pair of sockets that are connected with each other (`uv_socketpair` in `deps/uv/src/win/tcp.c` in Node v26.15.1).
 ///
 /// Citations:
 /// - Microsoft Learn: getsockname function
+///
+/// # Safety
+/// There has to be room for the address, as `len` says, or null.
 #[no_mangle]
-pub extern "system" fn getsockname(_its: u64, _to: *mut SocketAddress4, _len: *mut i32) -> i32 {
-    is_no_socket()
+pub unsafe extern "system" fn getsockname(its: u64, to: *mut SocketAddress4, len: *mut i32) -> i32 {
+    tells(has_address(its, to, len))
 }
+unsafe fn has_address(its: u64, to: *mut SocketAddress4, len: *mut i32) -> Result<(), Win32Error> {
+    const LEN: i32 = size_of::<SocketAddress4>() as i32;
+    let (its, _) = remembers(its)?;
+    if to.is_null() || len.is_null() || takes(len) < LEN {
+        return Err(Win32Error::SOCKETS_FAULT);
+    }
+    let mut address = [0; 2];
+    heard(carrick_tell_socket_address(its, &mut address))?;
+    let [address, port] = address;
+    puts(
+        to,
+        SocketAddress4 {
+            family: SocketAddress4::FAMILY,
+            port: (port as u16).to_be(),
+            address,
+            zeros: [0; 8],
+        },
+    );
+    puts(len, LEN);
+    Ok(())
+}
+/// Sets an option of a socket: what it wants of its address, before it has one. Every other one is refused (`docs/windows.md`).
+///
 /// Who calls it: libuv, for a connection that is to send at once (`uv__tcp_nodelay` in `deps/uv/src/win/tcp.c` in Node v26.15.1).
 ///
 /// Citations:
 /// - Microsoft Learn: setsockopt function
+///
+/// # Safety
+/// The value has to be there, as `len` says, or null.
 #[no_mangle]
-pub extern "system" fn setsockopt(
-    _its: u64,
-    _level: i32,
-    _which: i32,
-    _value: *const u8,
-    _len: i32,
+pub unsafe extern "system" fn setsockopt(
+    its: u64,
+    level: i32,
+    number: i32,
+    value: *const u8,
+    len: i32,
 ) -> i32 {
-    is_no_socket()
+    tells(sets(its, OptionId { level, number }, value, len))
 }
+unsafe fn sets(its: u64, which: OptionId, value: *const u8, len: i32) -> Result<(), Win32Error> {
+    let (its, _) = remembers(its)?;
+    let one = which.is_set()?;
+    if value.is_null() || len < 0 {
+        return Err(Win32Error::SOCKETS_FAULT);
+    }
+    // Whatever somebody says of its length, it's a number of four bytes at most, and one at least (`socket_options.json`).
+    let is_on = (0..len.clamp(1, 4) as usize).any(|nth| takes(value.add(nth)) != 0);
+    heard(carrick_set_socket(its, one.as_u32(), is_on.into()))
+}
+/// Says what a socket's protocol can do (`SO_PROTOCOL_INFOW`). Every other option is refused (`docs/windows.md`).
+///
+/// Who calls it: libuv, for the first socket that it makes (`uv__winsock_init` in `deps/uv/src/win/winsock.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: getsockopt function
+///
+/// # Safety
+/// There has to be room for the answer, as `len` says, or null.
+#[no_mangle]
+pub unsafe extern "system" fn getsockopt(
+    its: u64,
+    level: i32,
+    number: i32,
+    to: *mut ProtocolRecord,
+    len: *mut i32,
+) -> i32 {
+    tells(gets(its, OptionId { level, number }, to, len))
+}
+unsafe fn gets(
+    its: u64,
+    which: OptionId,
+    to: *mut ProtocolRecord,
+    len: *mut i32,
+) -> Result<(), Win32Error> {
+    const LEN: i32 = size_of::<ProtocolRecord>() as i32;
+    remembers(its)?;
+    // No room comes before an unknown option.
+    if to.is_null() || len.is_null() || takes(len) <= 0 {
+        return Err(Win32Error::SOCKETS_FAULT);
+    }
+    if which != OptionId::PROTOCOL {
+        puts(len, 0);
+        return Err(which.why_not());
+    }
+    if takes(len) < LEN {
+        return Err(Win32Error::SOCKETS_FAULT);
+    }
+    puts(to, protocol_record());
+    puts(len, LEN);
+    Ok(())
+}
+/// Whether calls on a socket wait (`FIONBIO`). Nothing else is written.
+///
 /// Who calls it: libuv, so that no call on a new socket waits (`uv__tcp_set_socket` in `deps/uv/src/win/tcp.c` in Node v26.15.1).
 ///
 /// Citations:
 /// - Microsoft Learn: ioctlsocket function
+///
+/// # Safety
+/// The number has to be there, or null.
 #[no_mangle]
-pub extern "system" fn ioctlsocket(_its: u64, _what: i32, _number: *mut u32) -> i32 {
-    is_no_socket()
+pub unsafe extern "system" fn ioctlsocket(its: u64, what: i32, number: *const u32) -> i32 {
+    tells(changes(its, what, number))
+}
+unsafe fn changes(its: u64, what: i32, number: *const u32) -> Result<(), Win32Error> {
+    const NEVER_WAITS: u32 = 0x8004_667e;
+    let (its, _) = remembers(its)?;
+    if what as u32 != NEVER_WAITS {
+        return Err(Win32Error::SOCKETS_UNWRITTEN);
+    }
+    if number.is_null() {
+        return Err(Win32Error::SOCKETS_FAULT);
+    }
+    let to = u32::from(takes(number) != 0);
+    let one = SocketOptions::NEVER_WAITS.as_u32();
+    heard(carrick_set_socket(its, one, to))
+}
+/// The kinds of sockets that there are: streams over IPv4. It returns how many.
+///
+/// Who calls it: Go's package `net`, for its first socket (`checkSetFileCompletionNotificationModes` in `internal/poll`, Go 1.27.5).
+///
+/// Citations:
+/// - Microsoft Learn: WSAEnumProtocolsW function
+///
+/// # Safety
+/// The list has to end with a zero, or be null. There has to be room for the answer, as `len` says, or null.
+#[no_mangle]
+pub unsafe extern "system" fn WSAEnumProtocolsW(
+    wanted: *const i32,
+    to: *mut ProtocolRecord,
+    len: *mut u32,
+) -> i32 {
+    let done = lists(wanted, to, len);
+    match tells(done.map(|_| ())) {
+        0 => done.unwrap_or(0),
+        failed => failed,
+    }
+}
+unsafe fn lists(
+    wanted: *const i32,
+    to: *mut ProtocolRecord,
+    len: *mut u32,
+) -> Result<i32, Win32Error> {
+    const LEN: u32 = size_of::<ProtocolRecord>() as u32;
+    if has_begun() == HasBegun::No {
+        return Err(Win32Error::SOCKETS_NOT_BEGUN);
+    }
+    let all = (0..).map(|nth| takes(wanted.add(nth)));
+    let wanted = (!wanted.is_null()).then(|| all.take_while(|its| *its != 0));
+    if !lists_streams(wanted, Sockets::NOW) {
+        return Ok(0);
+    }
+    if len.is_null() {
+        return Err(Win32Error::SOCKETS_FAULT);
+    }
+    if to.is_null() || takes(len) < LEN {
+        puts(len, LEN);
+        return Err(Win32Error::SOCKETS_NO_ROOM);
+    }
+    puts(to, protocol_record());
+    Ok(1)
 }
 /// The name of the machine in bytes: the one that whoever started the program has given it.
 ///

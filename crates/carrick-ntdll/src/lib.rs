@@ -19,6 +19,7 @@ mod jobs;
 mod libraries;
 mod lists;
 mod own_data;
+mod sockets;
 mod threads;
 mod told;
 
@@ -306,6 +307,14 @@ macro_rules! services {
     )*};
 }
 services! {
+    /// `closesocket`.
+    carrick_close_socket(_socket: NtHandle) = ClosesSocket;
+    /// `bind`: where the address is, and how many bytes it has.
+    carrick_bind_socket(_socket: NtHandle, _address: GuestVa, _len: u32) = BindsSocket;
+    /// `setsockopt`: one of [`SocketOptions`](carrick_nt_abi::SocketOptions), and whether it's there from now on.
+    carrick_set_socket(_socket: NtHandle, _one: u32, _to: u32) = SetsSocket;
+    /// `listen`: how many may stand in its queue.
+    carrick_listen(_socket: NtHandle, _queue: i32) = ListensSocket;
     /// `CloseHandle`.
     carrick_close(_handle: NtHandle) = NtClose;
     /// `SetHandleInformation`: whether it goes along to a program that this one starts.

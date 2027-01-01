@@ -51,6 +51,7 @@ carrick-elf = { git = "https://github.com/carrick-sh/carrick", rev = "a916065356
 carrick-linux = { git = "https://github.com/carrick-sh/carrick", rev = "a916065356fdde6dcbb420f0126efcba8c760ee1" }
 carrick-linux-abi = { git = "https://github.com/carrick-sh/carrick", rev = "a916065356fdde6dcbb420f0126efcba8c760ee1" }
 carrick-mem = { git = "https://github.com/carrick-sh/carrick", rev = "a916065356fdde6dcbb420f0126efcba8c760ee1" }
+carrick-net = { git = "https://github.com/carrick-sh/carrick", rev = "a916065356fdde6dcbb420f0126efcba8c760ee1" }
 carrick-sync = { git = "https://github.com/carrick-sh/carrick", rev = "a916065356fdde6dcbb420f0126efcba8c760ee1" }
 carrick-wire = { git = "https://github.com/carrick-sh/carrick", rev = "a916065356fdde6dcbb420f0126efcba8c760ee1" }
 loom = { git = "https://github.com/carrick-sh/carrick", rev = "a916065356fdde6dcbb420f0126efcba8c760ee1" }
