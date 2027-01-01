@@ -87,8 +87,11 @@ impl Life {
     }
     /// As if the parent had been first at each page, if a cut may have decided that.
     fn fair(&self, work: &TakesTurns) -> Result<Counts, String> {
-        let (counts, child) =
+        let (mut counts, child) =
             as_if_the_parent_was_first(&self.counts, work.rights_back, TELLS_OF_A_RIGHT);
+        // The ladder gives back the flush. Every CPU would have been asked for that one too, and the ladder compares no numbers of those.
+        let flushes = counts[Count::Flush as usize] - self.did(Count::Flush);
+        counts[Count::FlushAsked as usize] += flushes;
         let most = self.cuts().min(work.both_write);
         if child > most && !wrong!(ACutExcusesRights) {
             return Err(format!(
@@ -175,7 +178,7 @@ mod tests {
     const NOT_CUT: Life = Life {
         counts: [
             503, 0, 1007, 202, 0, 8, 4, 8, 400, 600, 1674, 1674, 3348, 3348, 101, 101, 312, 0, 200,
-            0, 202, 0, 0, 0, 2, 1, 100, 0, 0, 0, 0, 0,
+            0, 202, 0, 0, 0, 2, 1, 100, 0, 0, 0, 0, 400,
         ],
         took: Duration::from_millis(60),
     };
@@ -196,6 +199,7 @@ mod tests {
             (Count::Slept, 1),
             (Count::SliceEnd, 1),
             (Count::Flush, -1),
+            (Count::FlushAsked, -1),
             (Count::RightBack, 1),
         ],
     ];
@@ -213,13 +217,21 @@ mod tests {
     /// Each number that may differ, by one more than it may, and one that never may. `extra` comes to a run that was cut once.
     #[test]
     fn a_cut_excuses_nothing_else() {
-        let cases: [(&str, &[(Count, i64)]); 7] = [
+        let cases: [(&str, &[(Count, i64)]); 8] = [
             ("a switch without a reason", &[(Count::Switch, 1)]),
             ("a flush", &[(Count::Flush, 1)]),
             ("a flush less, and no right for it", &[(Count::Flush, -1)]),
             (
+                "a flush that nobody was asked for",
+                &[(Count::FlushAsked, -1)],
+            ),
+            (
                 "two rights for one cut",
-                &[(Count::Flush, -2), (Count::RightBack, 2)],
+                &[
+                    (Count::Flush, -2),
+                    (Count::FlushAsked, -2),
+                    (Count::RightBack, 2),
+                ],
             ),
             (
                 "more cuts than fit in the time",
@@ -241,7 +253,14 @@ mod tests {
     #[test]
     fn a_cut_changes_one_yield_and_one_sleep() {
         let yields = with(NOT_CUT, &[(Count::GaveWay, 200), (Count::Switch, 200)]);
-        let yields = with(yields, &[(Count::Flush, 100), (Count::RightBack, -100)]);
+        let yields = with(
+            yields,
+            &[
+                (Count::Flush, 100),
+                (Count::FlushAsked, 100),
+                (Count::RightBack, -100),
+            ],
+        );
         let cut = |gave_way: i64, slept: i64| {
             let changes = [
                 (Count::GaveWay, gave_way),

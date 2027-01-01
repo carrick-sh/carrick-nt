@@ -29,15 +29,24 @@ where in the image their bytes are.
 **A program that starts itself once more gives that same list to the kernel.** That's all that Go's tests need. The host has put the list into the program's memory, where the program can read it. Our `kernel32` adds the one
 part that is new, which has what the child is told, and hands both over. So there is one format, one reader and one loader for both ways, and no reader of program files in the kernel.
 
-- **Any other file** gives error 193, "not a valid Win32 application", until a program on our way starts one. For that the host would lay out each program of the image, and put its list beside it.
-- **What neither can do:** start a file that a program has just written, as `go run` and `go build` need. There are no such files yet. When there are, somebody has to lay them out while
-  the machine runs. That is the same question as `LoadLibrary` for a file, and gets one answer for both.
+**Any other file the new program reads itself.** For that the host puts one more list into every program's memory (`BaseList`). It has our libraries, an empty place in the list of images, the heap, the two blocks, and a short stack,
+and nothing of anybody's own file. The kernel can't tell it from any other list, and checks it in the same way.
+
+1. The caller's `kernel32` finds the file, by its path or by the line, opens it so that nobody can write to it, and looks at its heads. Only what Windows says at this point is an error of the call.
+2. It gives the kernel that list with the open handle. The new program gets a handle of its own for the same open, so a file that somebody puts under the same name meanwhile is another one. Its number is in a register of the
+   first thread, and nowhere in memory.
+3. The caller is back from its call as soon as the list is there.
+4. The new program's `ntdll` believes nothing of the first look. It reads the heads again, puts each part into its place as it does for a library that comes late, joins it with our libraries, and closes the handle. Then it makes the stack that
+   the file wants, goes there, gives the short one back, and calls the entry point. What is wrong becomes the program's end.
+
+**Who owns its memory:** until the new process is in the container, the call does. Nobody can see it, and if the caller ends by then, it never was. From then on everything is the new program's own, and goes with it, also in the
+middle of reading. It counts like any memory that a program takes.
 
 ### The kernel believes nothing of the list
 
 The list comes out of a program's memory, so the program may have written anything there. These are the rules, and a list from the host goes the same way.
 
-1. **It says only what a program may decide:** the parts, the path, the command line, the environment, the folder, and the numbers of the standard handles. Which file has the bytes, which container the child is in, what it may do and
+1. **It says only what a program may decide:** the parts, the path, the command line, the environment, the folder, and the numbers of the standard handles. Which image has the bytes of the parts, which container the child is in, what it may do and
    what its number is come from the caller's process. The list has no field for any of them, so nobody has to check one.
 2. **Every byte may be wrong.** The reader refuses a list with too many parts, parts that overlap or aren't in rising order, an end behind every number, a place outside of a program's half, bytes behind the end of the file, and
    bytes that belong to no part. It does so before anybody can see the child, and never with a panic. The texts are for the child alone: the kernel never reads them. Where the first thread begins has to be in the program's half. If nothing is there, the child
@@ -49,7 +58,7 @@ The list in the program's memory can only be read, and holds nothing but the pla
 
 ## The steps
 
-1. **The caller's `kernel32`** takes the program's name, and looks whether that's its own file. It writes what the child is told into new memory of the caller's: path, command line,
+1. **The caller's `kernel32`** takes the program's name or finds it in the line, and looks whether that's its own file. It writes what the child is told into new memory of the caller's: path, command line,
    environment, current folder, and the three standard handles. One piece of code writes this here and on the host.
 2. **The kernel** copies the list once and checks it.
 3. **It makes the child:** a process with an empty memory, a thread, and a list of handles. Whatever can fail comes first, and until the next step nobody can see the child.

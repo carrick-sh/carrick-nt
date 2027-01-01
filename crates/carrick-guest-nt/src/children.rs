@@ -24,9 +24,16 @@ use carrick_nt_payload::Image;
 use carrick_sync::{Killed, Locked, SignalsL, Until};
 use carrick_wire::{StartError, received, stop, wrong};
 
+/// What a caller has said, and only the numbers in it make sense by now.
+struct Asked {
+    list: UserRange,
+    along: Along,
+    file: NtHandle,
+    starts: Starts,
+}
 /// Which list the caller names, and which of its handles go along.
 #[inline(never)]
-fn asked<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<(UserRange, Along, Starts), Early> {
+fn asked<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<Asked, Early> {
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let [at, suspended, ..] = call.first;
     let starts = match suspended {
@@ -46,7 +53,12 @@ fn asked<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<(UserRange, Along, S
     let list = range(asks.payload.as_u64(), len).ok_or(nowhere)?;
     let along = asks.along.along();
     let along = along.ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
-    Ok((list, along, starts))
+    Ok(Asked {
+        list,
+        along,
+        file: asks.file,
+        starts,
+    })
 }
 /// `CreateProcessW`: the last step, after our `kernel32` has put the list together.
 #[inline(never)]
@@ -54,7 +66,12 @@ pub(crate) fn starts<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) 
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let (list, along, starts) = asked(cx, call)?;
+    let Asked {
+        list,
+        along,
+        file,
+        starts,
+    } = asked(cx, call)?;
     let mut its = Handles::none();
     let gone = handles(
         cx,
@@ -62,11 +79,40 @@ where
         along,
         (&mut its, &me.process.session.records),
     );
-    let made = gone.and_then(|()| makes(cx, me, (list, starts), &mut its));
+    // Behind all others, because those keep their numbers.
+    let file = gone.and_then(|()| reads(cx, me, file, &mut its));
+    let made = file.and_then(|file| makes(cx, me, (list, starts, file), &mut its));
     // What nobody has taken goes here, and others get a turn meanwhile.
     leaves(cx, its);
     let child = made?;
     comes(cx, me, child)
+}
+/// A handle of its own for the file that the new program reads itself. The open is the caller's, so a file that somebody puts under the same name meanwhile is another one. Null stays null.
+#[inline(never)]
+fn reads<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    file: NtHandle,
+    its: &mut Handles<S>,
+) -> Result<NtHandle, Early> {
+    if file.is_null() {
+        return Ok(file);
+    }
+    let open = me
+        .process
+        .handles
+        .with(&mut cx.at, |all, _| all.get(file))?;
+    let is_good = matches!(&open, Object::File(file) if file.may_be_a_program());
+    if !is_good && !wrong!(AnyHandleIsAProgram) {
+        return Err(NtStatus::STATUS_INVALID_HANDLE.into());
+    }
+    let room = Room::new(&mut cx.at, &me.process.session.records)?;
+    open.one_more(&mut cx.at)?;
+    let added = its.add(room, open.clone());
+    if added.is_err() {
+        objects::let_go(cx, open)?
+    }
+    Ok(added?)
 }
 /// A new program that nobody can see yet, and room for the caller's two handles. Nothing after this needs memory.
 struct Child<S: Sys> {
@@ -121,7 +167,7 @@ fn described<S: Sys>(
 fn makes<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    (list, starts): (UserRange, Starts),
+    (list, starts, file): (UserRange, Starts, NtHandle),
     its: &mut Handles<S>,
 ) -> Result<Child<S>, Early>
 where
@@ -132,7 +178,7 @@ where
     let ours = &me.process;
     let among = &ours.session.records;
     let rooms = [Room::new(at, among)?, Room::new(at, among)?];
-    let ready = begins(cx, me, (exceptions, starts), its)?;
+    let ready = begins(cx, me, (exceptions, starts, file), its)?;
     Ok(Child { ready, what, rooms })
 }
 /// What it has from its maker, and its own first things.
@@ -140,7 +186,7 @@ where
 fn begins<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    (exceptions, starts): (UserVa, Starts),
+    (exceptions, starts, file): (UserVa, Starts, NtHandle),
     its: &mut Handles<S>,
 ) -> Result<Begun<S>, Early>
 where
@@ -163,6 +209,7 @@ where
         } else {
             exceptions
         },
+        file,
         starts,
     };
     Ok(ours.kind.begins(at, has, its)?)

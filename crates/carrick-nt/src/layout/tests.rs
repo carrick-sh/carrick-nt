@@ -78,8 +78,8 @@ fn every_part_of_a_file_lies_where_its_section_does() {
         // Its headers too.
         known += sections.len() + 1;
     }
-    // The stack and the pages below it, the three blocks, the list of images, the heap, and the list of all this.
-    assert_eq!(parts.len(), known + 8);
+    // The stack and the pages below it, the three blocks, the list of images, the heap, the list for a program from another file, and the list of all this.
+    assert_eq!(parts.len(), known + 9);
 }
 /// `address_waits.exe` asks for `WaitOnAddress` as programs in Rust do, by the name of a set.
 #[test]
@@ -739,7 +739,7 @@ fn the_parts_of_all_files_have_a_limit() {
             all: (0..count).map(one).collect(),
             bytes: Vec::new(),
         };
-        with_its_list(start, parts).map(drop)
+        with_its_list(start, parts, LIST_AT).map(drop)
     };
     let most = usize::try_from(Image::MOST_PARTS).expect("a count") - 2;
     assert_eq!(with(most), Ok(()));

@@ -414,6 +414,8 @@ carrick_wire::mistakes! {
     AThreadElsewhereRunsOn => ["carrick-nt a_program_starts_and_ends_another" says "its thread's code"];
     /// A program is said to be over while the ends of its pipes are still open.
     AnEndIsToldBeforeThePipes => ["carrick-nt a_pipe_is_over_with_its_program" says "somebody still has the other end"];
+    /// A program is made of any handle that its maker names.
+    AnyHandleIsAProgram => ["carrick-nt a_new_programs_description_is_looked_at_first" says "an event isn't a file"];
     /// An instruction of a new program fails, and the program goes on where its maker would.
     AFailureGoesToTheMakersPlace => ["carrick-nt a_new_program_has_its_own_place_for_failures" says "it goes on where its own list says"];
     /// Whoever starts two programs gives the second one the handles of the first.

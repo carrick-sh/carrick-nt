@@ -61,10 +61,10 @@ pub use sockets::{
 pub use status::NtStatus;
 pub use tables::FunctionTable;
 pub use wire::{
-    AboveStacks, Along, DataNumber, GoesAlong, HearingFile, IoStatusBlock, LastWord, LastWords,
-    LeftForLibraries, LoadedImage, MissingFunctions, NewProgram, Numbers, ObjectAttributes,
-    OurParameters, Peb, ProgramTimes, RtlUserProcessParameters, StartsLike, Teb, ThreadTimes,
-    UnicodeString,
+    AboveStacks, Along, BaseList, DataNumber, GoesAlong, HearingFile, IoStatusBlock, LastWord,
+    LastWords, LeftForLibraries, LoadedImage, MissingFunctions, NewProgram, Numbers,
+    ObjectAttributes, OurParameters, Peb, ProgramTimes, RtlUserProcessParameters, StartsLike, Teb,
+    ThreadTimes, UnicodeString,
 };
 pub use zone::{NamedTimeZone, SystemTime, TimeZone};
 

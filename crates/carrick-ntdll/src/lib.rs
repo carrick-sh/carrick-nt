@@ -267,12 +267,12 @@ pub unsafe extern "system" fn carrick_allocate(
     status
 }
 
-/// Takes memory for a library's file: how many bytes. All of them are 0 and can be written to. `VirtualFree` doesn't take it back, and [`free_image`] does. No other library of ours can call
+/// Takes memory for a file that is a program or a library: how many bytes, and where. Null is anywhere. All of them are 0 and can be written to. `VirtualFree` doesn't take it back, and [`free_image`] does. No other library of ours can call
 /// these two.
 ///
 /// Bare: a count of bytes.
-fn take_image(bytes: u64) -> Result<GuestVa, NtStatus> {
-    let (status, [start, _]) = asks(NtServiceId::TakesImage, [bytes, 0, 0, 0]);
+fn take_image(bytes: u64, at: GuestVa) -> Result<GuestVa, NtStatus> {
+    let (status, [start, _]) = asks(NtServiceId::TakesImage, [bytes, at.as_u64(), 0, 0]);
     match status {
         NtStatus::STATUS_SUCCESS => Ok(GuestVa::new(start)),
         why => Err(why),

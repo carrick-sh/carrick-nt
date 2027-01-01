@@ -75,6 +75,10 @@ impl Win32Error {
     pub const PIPE_LISTENING: Self = Self(536);
     /// ERROR_PROC_NOT_FOUND (127): the library has no function of this name.
     pub const PROC_NOT_FOUND: Self = Self(127);
+    /// ERROR_CHILD_NOT_COMPLETE (129): what Windows says of a program for a subsystem that it doesn't have (`other_files.json`).
+    pub const CHILD_NOT_COMPLETE: Self = Self(129);
+    /// ERROR_EXE_MACHINE_TYPE_MISMATCH (216): the file is a program for another CPU.
+    pub const EXE_MACHINE_TYPE_MISMATCH: Self = Self(216);
     /// ERROR_BAD_EXE_FORMAT (193): the file is no program for this machine, or no library that this program could use.
     pub const BAD_EXE_FORMAT: Self = Self(193);
     /// ERROR_DLL_INIT_FAILED (1114): a library has said no as it began.

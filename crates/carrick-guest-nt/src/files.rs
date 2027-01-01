@@ -164,6 +164,10 @@ impl<S: Sys> File<S> {
     pub(crate) fn waits(&self) -> bool {
         self.waits
     }
+    /// Whoever has it open can read it, and it's no folder.
+    pub(crate) fn may_be_a_program(&self) -> bool {
+        self.rights.has(FileRights::READ) && self.listed.is_some()
+    }
     /// What its handles are good for.
     pub(crate) fn rights(&self) -> FileRights {
         self.rights

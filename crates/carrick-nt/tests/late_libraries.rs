@@ -833,7 +833,9 @@ code!(
     "syscall",
     "ret",
     "6: mov r10d, 70001",
-    "7: mov eax, 98",
+    // Anywhere.
+    "7: xor edx, edx",
+    "mov eax, 98",
     "syscall",
     "mov rbx, rdx",
     "ret",
@@ -878,6 +880,8 @@ code!(
     "8: mov ecx, 2",
     "jmp 9b",
     "6: mov r10d, 70001",
+    // Anywhere.
+    "xor edx, edx",
     "mov eax, 98",
     "syscall",
     "mov rbx, rdx",

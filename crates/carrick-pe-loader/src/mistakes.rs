@@ -1,5 +1,7 @@
 //! What can go wrong in this crate, and who notices.
 carrick_wire::mistakes! {
+    /// A program may ask for a place that no program can have, and nobody says so as it starts.
+    AProgramLiesAnywhere => ["carrick-pe-loader a_programs_heads_say_what_its_start_says" says "a place that is no multiple of 64 KiB"];
     /// The table of relocations is made into a list, and a file can make that as long as it likes.
     RelocationsAreCollected => ["carrick-pe-loader relocations_need_no_memory" says "a long table asks for more memory"];
     /// A file says that its heads are as long as it likes, and whoever loads it has read only the first 64 KiB.
