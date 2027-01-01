@@ -576,6 +576,7 @@ dependencies = [
 name = "carrick-nt-mistakes"
 version = "0.1.0"
 dependencies = [
+ "carrick-bare",
  "carrick-built-files",
  "carrick-conformance-nt",
  "carrick-guest-nt",

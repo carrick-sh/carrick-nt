@@ -10,10 +10,12 @@ fn main() -> ExitCode {
 
 #[cfg(carrick_planted)]
 fn main() -> ExitCode {
+    use carrick_bare::{build_kernel, build_kernel_as};
     use carrick_ladder::{
         part::Part,
         plant::{How, check, share, watch},
     };
+    use carrick_nt_mistakes::{Build, KERNEL, builds};
     use carrick_wire::{Planted, Witness};
     use std::{env, process::Command, time::Duration};
 
@@ -22,7 +24,7 @@ fn main() -> ExitCode {
         name: "carrick_kernel::EarlyAlarmIsReplaced",
         list: "carrick_kernel::mistakes::sched",
         tests: &[Witness {
-            test: "carrick-nt linux_programs_cost_what_they_cost_alone",
+            test: carrick_nt_mistakes::PAYS,
             says: "more alarms than the clock has time for",
             only_on: Some("x86_64"),
         }],
@@ -30,13 +32,14 @@ fn main() -> ExitCode {
         beside: None,
     }]];
 
-    /// Far longer than any test takes. Each has a limit of its own.
+    /// Far longer than any test takes. Each has a limit of its own. What they need is built before.
     const LIMIT: Duration = Duration::from_secs(300);
     let lists = [
         carrick_built_files::mistakes::MISTAKES,
         carrick_conformance_nt::mistakes::MISTAKES,
         carrick_guest_nt::mistakes::MISTAKES,
         carrick_nt::mistakes::MISTAKES,
+        carrick_nt_mistakes::mistakes::MISTAKES,
         carrick_nt_payload::mistakes::MISTAKES,
         carrick_nt_programs::mistakes::MISTAKES,
         carrick_nt_user::mistakes::MISTAKES,
@@ -58,6 +61,29 @@ fn main() -> ExitCode {
     if all.is_empty() {
         eprintln!("No mistake has {only:?} in its name");
         return ExitCode::FAILURE;
+    }
+    let tests = all.iter().flat_map(|one| one.tests).map(|one| one.test);
+    for build in builds(tests) {
+        match build {
+            Build::Tests(package) => {
+                let mut cargo = Command::new(env!("CARGO"));
+                cargo.args([
+                    "test",
+                    "--no-run",
+                    "--quiet",
+                    "--locked",
+                    "--package",
+                    package,
+                ]);
+                cargo.env_remove("CARRICK_PLANTED");
+                if !cargo.status().is_ok_and(|its| its.success()) {
+                    eprintln!("ERROR: the tests of {package} don't build");
+                    return ExitCode::FAILURE;
+                }
+            }
+            Build::Checked => drop(build_kernel(KERNEL, KERNEL)),
+            Build::Release => drop(build_kernel_as("release", KERNEL, KERNEL)),
+        }
     }
     let report = check(&all, env::consts::ARCH, &|test, planted| {
         let (package, path) = test.split_once(' ').expect("a package and a test");
