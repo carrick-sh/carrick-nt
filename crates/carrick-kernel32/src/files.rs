@@ -11,7 +11,7 @@ use carrick_nt_abi::{
     NtStatus, ObjectAttributes, OpenOptions, Opens, UnicodeString, Win32Error,
 };
 use carrick_nt_user::{
-    fits, fits_pattern, is_over, its_ending, may_lie_beside, may_search, names_no_folder,
+    fits, fits_pattern, is_over, its_ending, may_lie_beside, may_search, names_in, names_no_folder,
     opens_again, FileAsked, FileDone, Opening, Spot, StatusBlock, Wants, WholePath,
     LIBRARIES_LIE_IN, LONGEST_PATH,
 };
@@ -1213,6 +1213,78 @@ pub unsafe extern "system" fn GetShortPathNameW(name: *const u16, to: *mut u16, 
         }
         Err(needs) => needs,
     }
+}
+/// The path as the program has written it, but each name in the letters that it has in its folder. No file here has a short name, so each is as long as before.
+///
+/// If there isn't room for all of it, those names are written that have room, as on Windows (`folder_changes.json`). `NUL` stays as it is.
+///
+/// Who calls it: libuv, for each name that `fs.watch` tells (`deps/uv/src/win/fs-event.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: GetLongPathNameW function
+///
+/// # Safety
+/// The name has to end with a zero, and there has to be room for so many letters. Both may be in the same place.
+#[no_mangle]
+pub unsafe extern "system" fn GetLongPathNameW(name: *const u16, to: *mut u16, room: u32) -> u32 {
+    if name.is_null() {
+        return or_says(Err(Win32Error::INVALID_PARAMETER), 0);
+    }
+    let device = device_by_name(name, Wants::Attributes);
+    let is_the_device = device.is_some();
+    let found = device.unwrap_or_else(|| facts_by_name(name).map(|its| its.attributes));
+    if let Err(why) = found {
+        return or_says(Err(why), 0);
+    }
+    let len = text(name).len();
+    let has_room = |end: usize| fits(end, room).is_ok();
+    let mut from = 0;
+    // The program's text is looked at anew for each name, because the last one may have been written there.
+    loop {
+        let mut names = names_in(text(name)).filter(|_| !is_the_device);
+        let next = names.find(|at| at.start >= from);
+        let end = next.as_ref().map_or(len, |at| at.start);
+        for nth in (from..end).filter(|nth| has_room(nth + 1)) {
+            gives(to.add(nth), taken(name.add(nth)))
+        }
+        let Some(at) = next else {
+            break;
+        };
+        let mut real = [0; PATH_ROOM];
+        let real = match real_name(text(name).get(..at.end).unwrap_or(&[]), &mut real) {
+            Ok(real) => real,
+            Err(why) => return or_says(Err(why), 0),
+        };
+        for (nth, place) in at.clone().enumerate().filter(|_| has_room(at.end)) {
+            // Behind `\\?\` a path may be too long for us here, and then it stays as it is.
+            let unit = real.get(nth).filter(|_| real.len() == at.len());
+            let unit = unit.copied().unwrap_or_else(|| taken(name.add(place)));
+            gives(to.add(place), unit)
+        }
+        from = at.end
+    }
+    if has_room(len) {
+        gives(to.add(len), 0)
+    }
+    fits(len, room).unwrap_or_else(|needs| needs)
+}
+/// The last name of this path, as it is in its folder. Nothing if the path has no room there.
+unsafe fn real_name<'a>(
+    said: &[u16],
+    room: &'a mut [u16; PATH_ROOM],
+) -> Result<&'a [u16], Win32Error> {
+    let (file, _) = with_whole(said, |path| {
+        with_spot(path, path.place()?, |below| open_below(below, to_ask()))
+    })?;
+    let mut len = 0;
+    let told = carrick_tell_path(file, room.as_mut_ptr(), room.len() as u64, &mut len);
+    done(carrick_close(file))?;
+    done(told)?;
+    let path = room.get(..len as usize).unwrap_or(&[]);
+    Ok(path
+        .rsplit(|unit| *unit == u16::from(b'\\'))
+        .next()
+        .unwrap_or(&[]))
 }
 /// Where a program may put files for a while: what `TMP`, `TEMP` or `USERPROFILE` says, the first one that is there, or else the folder of Windows.
 /// "The function does not verify that the path exists".

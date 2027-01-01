@@ -687,4 +687,6 @@ carrick_wire::mistakes! {
     SomeBytesAreEnough => ["carrick-nt-user writes::bytes_go_where_they_go_on_windows" says "`a write of 4 from a page that isn't there: 0 error 1784"];
     /// A handle that may only read flushes the file.
     AnybodyFlushes => ["carrick-nt-user writes::bytes_go_where_they_go_on_windows" says "`  a flush: 0 error 5"];
+    /// Somebody writes the names of a path as they are, and takes a point for one.
+    APointIsAName => ["carrick-nt-user a_path_says_where_its_names_are" says "a point is no name"];
 }
