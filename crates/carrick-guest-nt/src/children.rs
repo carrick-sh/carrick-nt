@@ -18,7 +18,7 @@ use crate::{
 };
 use carrick_arch::{Arch, UserVa};
 use carrick_kernel::{Cx, Description, Forked};
-use carrick_mem::{Bytes, Held, NoFork, NotTaken, Ref, Sys, Transfer, UserRange};
+use carrick_mem::{Bytes, Held, NotTaken, Ref, Sys, Transfer, UserRange};
 use carrick_nt_abi::{Along, NewProgram, NtHandle, NtStatus};
 use carrick_nt_payload::Image;
 use carrick_sync::{Killed, Locked, SignalsL, Until};
@@ -187,12 +187,7 @@ where
     let handles = &me.process.handles;
     // It's in its maker's jobs before it takes a step, so none of them closes without it.
     let joined = jobs::goes_along(cx, me, &process.object);
-    let launched = joined.and_then(|()| {
-        cx.launch_inside(roles, what).map_err(|why| match why {
-            NoFork::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
-            NoFork::Killed(_) => Early::Dying,
-        })
-    });
+    let launched = joined.and_then(|()| cx.launch_inside(roles, what).map_err(Early::from));
     let there = launched.and_then(|ready| {
         handles.with(&mut cx.at, |all, at| {
             all.promises::<2>()?;

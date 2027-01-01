@@ -294,6 +294,7 @@ impl Win32Error {
             0xc000_0035 => 183,    // STATUS_OBJECT_NAME_COLLISION
             0xc000_003b => 161,    // STATUS_OBJECT_PATH_SYNTAX_BAD
             0xc000_0043 => 32,     // STATUS_SHARING_VIOLATION
+            0xc000_0044 => 1816,   // STATUS_QUOTA_EXCEEDED
             0xc000_0056 => 5,      // STATUS_DELETE_PENDING
             0xc000_007f => 112,    // STATUS_DISK_FULL
             0xc000_00a2 => 19,     // STATUS_MEDIA_WRITE_PROTECTED
