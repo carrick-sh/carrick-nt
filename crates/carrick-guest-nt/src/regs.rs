@@ -9,7 +9,7 @@ use carrick_arch::{Arch, UserRegs, UserVa};
 use carrick_cpu_x86::{Extra, Regs};
 use carrick_kernel::Cx;
 use carrick_mem::{AccessError, Sys};
-use carrick_nt_abi::NtStatus;
+use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_nt_payload::Start;
 use carrick_wire::{low_half, wrong};
 
@@ -50,8 +50,8 @@ pub trait NtRegs: AskedRegs {
     ///
     /// Bare: only the call knows what they are.
     fn gives(&mut self, more: [u64; 2]);
-    /// The first instruction of a program, with its two arguments: the program's own entry point, and the thread's number.
-    fn begins(start: Start, number: ThreadNr) -> Self;
+    /// The first instruction of a program, with its three arguments: the program's own entry point, the thread's number, and the handle of a file that it reads itself, or null.
+    fn begins(start: Start, number: ThreadNr, file: NtHandle) -> Self;
     /// The same for a later thread. All of its registers are new.
     fn thread_begins(begins: Begins) -> Self;
     /// The first stack pointer of a stack that ends there.
@@ -144,10 +144,11 @@ impl NtRegs for Regs {
     fn gives(&mut self, more: [u64; 2]) {
         [self.rdx, self.r8] = more
     }
-    fn begins(start: Start, number: ThreadNr) -> Regs {
+    fn begins(start: Start, number: ThreadNr, file: NtHandle) -> Regs {
         Regs {
             rcx: start.entry.get(),
             rdx: number.id().into(),
+            r8: file.as_u64(),
             ..UserRegs::start(start.pc, start.sp)
         }
     }

@@ -170,6 +170,7 @@ impl<S: Sys> Nt<S> {
             folder: Locked::new(CurrentFolder::FIRST),
             moved: Locked::new(Moved::default()),
             exceptions: has.exceptions,
+            file: has.file,
         };
         Ok(Ref::new(at, &self.processes, process)?)
     }
@@ -235,6 +236,8 @@ pub(crate) struct BeginsWith<S: Sys> {
     /// Its maker's, too.
     pub(crate) memory: TheFolder<S>,
     pub(crate) exceptions: UserVa,
+    /// Its own handle of the file that it reads itself, or null: all of it is in its list.
+    pub(crate) file: NtHandle,
     /// When its first thread takes its first step.
     pub(crate) starts: Starts,
 }
@@ -276,6 +279,7 @@ where
             image: what.image.and_then(|image| Node::root_of(image).ok()),
             memory: TheFolder::NONE,
             exceptions: start.exceptions,
+            file: NtHandle::NULL,
             starts: Starts::AtOnce,
         };
         Ok(self.begins(at, has, &mut its)?.roles)
@@ -456,7 +460,8 @@ where
         if let (None, Some(root)) = (&self.process.maker, image) {
             self.process.grows(cx, root)?
         }
-        load::load(cx, (payload, image.as_ref()), regions, self.number, clock)?;
+        let begins = (self.number, self.process.file);
+        load::load(cx, (payload, image.as_ref()), regions, begins, clock)?;
         // Its last thread takes it out again, and that is this one or a later one.
         let its = object.clone();
         (session.programs).with(&mut cx.at, |all, _| {
@@ -530,6 +535,8 @@ pub(crate) struct NtProcess<S: Sys> {
     pub(crate) moved: Locked<Moved, ObjectL, S>,
     /// Where its threads go on after a failed instruction: in our `ntdll`.
     pub(crate) exceptions: UserVa,
+    /// The handle with which its first thread begins, or null. Nobody asks later what has become of it.
+    pub(crate) file: NtHandle,
 }
 /// How often a process has read and written, and how many bytes that was. A call that has said no doesn't count.
 ///

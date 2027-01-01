@@ -976,7 +976,14 @@ pub const OTHER_FILES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/other_files",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 144] = [
+/// Starts one other file with the name, the line and the folder that its own line says, and ends as that one does.
+pub const STARTS_ONE: Kept = Kept {
+    file: "starts_one.exe",
+    package: "crates/carrick-conformance-nt/fixtures/starts_one",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 145] = [
+    STARTS_ONE,
     OTHER_FILES,
     FOLDER_CHANGES,
     COPY_RULES,

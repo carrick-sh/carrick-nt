@@ -178,7 +178,7 @@ fn a_program_hears_why_another_one_doesnt_start() {
             1,
         ),
         ("a wrong length", Call { len: 104, ..GOOD }, 87),
-        ("no name", name(None), 1),
+        ("no name and no line", name(None), 87),
         (
             "no list",
             Call {
@@ -223,46 +223,64 @@ fn a_new_programs_description_is_looked_at_first() {
         // The first two handles that it makes. Only the first one is marked.
         const MARKED: u64 = 16;
         const OTHER: u64 = 20;
-        const LISTS: u64 = BLOCKS + 5 * 8 * 14;
+        const LISTS: u64 = BLOCKS + 6 * 8 * 16;
         let top = u64::MAX - 7;
         let all = [
-            ([DATA, 64, 0, 0, 0], NO_LIST, "nothing goes along"),
+            ([DATA, 64, 0, 0, 0, 0], NO_LIST, "nothing goes along"),
             (
-                [DATA, MOST, 1, 0, 0],
+                [DATA, MOST, 1, 0, 0, 0],
                 NOWHERE,
                 "the longest one, and its end isn't there",
             ),
-            ([DATA, MOST + 1, 1, 0, 0], TOO_LONG, "a byte too many"),
+            ([DATA, MOST + 1, 1, 0, 0, 0], TOO_LONG, "a byte too many"),
             (
-                [DATA, u64::MAX, 1, 0, 0],
+                [DATA, u64::MAX, 1, 0, 0, 0],
                 TOO_LONG,
                 "as many as there are numbers",
             ),
-            ([top, 64, 1, 0, 0], NOWHERE, "it ends behind every address"),
-            ([1 << 47, 64, 1, 0, 0], NOWHERE, "it's the kernel's"),
-            ([DATA, 64, 3, 0, 0], REFUSED, "a word without a meaning"),
-            ([DATA, 64, 2, LISTS, 0], NO_LIST, "a list without handles"),
-            ([DATA, 64, 2, LISTS, 1], NO_LIST, "a list with one"),
             (
-                [DATA, 64, 2, LISTS, 2],
+                [top, 64, 1, 0, 0, 0],
+                NOWHERE,
+                "it ends behind every address",
+            ),
+            ([1 << 47, 64, 1, 0, 0, 0], NOWHERE, "it's the kernel's"),
+            ([DATA, 64, 3, 0, 0, 0], REFUSED, "a word without a meaning"),
+            (
+                [DATA, 64, 2, LISTS, 0, 0],
+                NO_LIST,
+                "a list without handles",
+            ),
+            ([DATA, 64, 2, LISTS, 1, 0], NO_LIST, "a list with one"),
+            (
+                [DATA, 64, 2, LISTS, 2, 0],
                 REFUSED,
                 "a list that names one twice",
             ),
             (
-                [DATA, 64, 2, LISTS + 8, 2],
+                [DATA, 64, 2, LISTS + 8, 2, 0],
                 REFUSED,
                 "the second one isn't marked",
             ),
-            ([DATA, 64, 2, LISTS + 16, 1], REFUSED, "it isn't marked"),
+            ([DATA, 64, 2, LISTS + 16, 1, 0], REFUSED, "it isn't marked"),
             (
-                [DATA, 64, 2, 0, u64::MAX],
+                [DATA, 64, 2, 0, u64::MAX, 0],
                 NOWHERE,
                 "a list that is nowhere",
             ),
             (
-                [DATA, 64, 2, top, 2],
+                [DATA, 64, 2, top, 2, 0],
                 NOWHERE,
                 "a list behind every address",
+            ),
+            (
+                [DATA, 64, 0, 0, 0, OTHER],
+                NtStatus::STATUS_INVALID_HANDLE,
+                "an event isn't a file",
+            ),
+            (
+                [DATA, 64, 0, 0, 0, OTHER + 4],
+                NtStatus::STATUS_INVALID_HANDLE,
+                "nobody has this handle",
             ),
         ];
         let mut asked = vec![
@@ -1115,8 +1133,8 @@ fn a_damaged_list_harms_nobody_else() {
                         list[random(below) as usize] = random(256) as u8
                     }
                 }
-                all.push(asks(NtServiceId::StartsProgram, [BLOCKS + nth * 40]));
-                blocks.extend([LIST + nth * len, len, 1, 0, 0]);
+                all.push(asks(NtServiceId::StartsProgram, [BLOCKS + nth * 48]));
+                blocks.extend([LIST + nth * len, len, 1, 0, 0, 0]);
                 lists.extend(list);
                 if nth < IN_ONE_PROGRAM {
                     all.push(ends(FIRST, 1))

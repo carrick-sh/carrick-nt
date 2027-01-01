@@ -747,7 +747,7 @@ fn release<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, place: u64) -> Result<(
     });
     done.map_err(|why: Why| Early::from(why))?.map(drop)
 }
-/// Memory for a library that comes late: how many bytes. It counts like any other region of the program's, and it's one.
+/// Memory for a library that comes late, or for a new program's own file: how many bytes, and where, or 0. It counts like any other region of the program's, and it's one.
 pub(crate) fn take_image<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
@@ -756,10 +756,10 @@ pub(crate) fn take_image<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let [bytes, ..] = call.first;
+    let [bytes, place, ..] = call.first;
     let new = (Kind::LateFile, Begins::WithPages);
     let regions = &me.process.regions;
-    let start = reserve(cx, regions, (0, bytes), new, OF_A_FILE)?;
+    let start = reserve(cx, regions, (place, bytes), new, OF_A_FILE)?;
     compared(cx, me)?;
     cx.regs().gives([start.get(), 0]);
     Ok(())

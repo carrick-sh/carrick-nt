@@ -85,6 +85,7 @@ impl Marks {
         let at = &mut cx.at;
         let session = Session::new(&self.0, at);
         let has = BeginsWith {
+            file: NtHandle::NULL,
             clock: self.0.clocks.new_page(at).expect("a page"),
             session: session.expect("there is memory"),
             maker: None,

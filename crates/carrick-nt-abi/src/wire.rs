@@ -205,6 +205,7 @@ record! {
         pub heap: GuestVa,
         pub missing: MissingFunctions,
         pub left: LeftForLibraries,
+        pub base: BaseList,
         /// Whoever is started by this program has the same.
         pub name: MachineName,
         pub start: StartsLike,
@@ -233,6 +234,28 @@ record! {
         pub bytes: u64,
         pub imports: u64,
         pub exports: u64,
+    }
+    /// Ours: the list of parts that a program from another file begins with: our libraries, an empty place for the program in the list of images, a heap, and a short stack. The new
+    /// program's own file isn't in it. Our `ntdll` reads that there ([`NewProgram::file`]), and makes the stack that the file wants.
+    ///
+    /// Each program has this list, and it's the same in each.
+    ///
+    /// Bare: counts, and two of them are of bytes.
+    #[derive(Default)]
+    pub struct BaseList {
+        pub list: GuestVa,
+        pub list_len: u64,
+        /// In the new program: its list of images. The program itself is the first one there, and its `ntdll` fills that in.
+        pub images: GuestVa,
+        pub images_count: u64,
+        /// Behind that list: room for one [`HearingFile`], the program.
+        pub hears: GuestVa,
+        /// Until the last byte that only our `ntdll` writes.
+        pub images_len: u64,
+        /// In the new program: where its stack's place begins, with the 64 KiB that nobody may touch.
+        pub stack: GuestVa,
+        /// With the data of the thread above it.
+        pub longest_stack: u64,
     }
     /// Ours: the functions that the program's files name and nobody has, if whoever started it has let it start all the same. All zeros if there is none.
     ///
@@ -297,6 +320,9 @@ record! {
         /// Bare: a count of bytes.
         pub len: u64,
         pub along: GoesAlong,
+        /// The new program's own file, which the maker has open to read, if the list is the one for another file ([`BaseList`]). The new program gets a handle of its own for the same open,
+        /// and its first thread reads the file with that. Null: all of the program is in the list.
+        pub file: NtHandle,
     }
     /// Which of the maker's handles go along.
     ///

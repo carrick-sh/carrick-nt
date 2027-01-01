@@ -11,7 +11,7 @@ use carrick_arch::{Arch, Rights, UserVa};
 use carrick_files::{Asker, FileEnd, Name, Node, ReadEnd};
 use carrick_kernel::{ClockMemory, Cx};
 use carrick_mem::{AccessError, Bytes, Sys, Transfer};
-use carrick_nt_abi::{PageKind, Protection};
+use carrick_nt_abi::{NtHandle, PageKind, Protection};
 use carrick_nt_payload::{FileLen, Image, PROGRAM, Part, Read, Reading, Region, Stretch};
 use carrick_sync::Until;
 use carrick_wire::{StartError, check, index, wrong};
@@ -40,7 +40,7 @@ pub(crate) fn load<S: Sys>(
     cx: &mut Cx<'_, S>,
     what: (&Bytes<S>, Option<&Node<S>>),
     regions: &Kept<S>,
-    number: ThreadNr,
+    (number, its_file): (ThreadNr, NtHandle),
     clock: &ClockMemory<S, Face>,
 ) -> Result<(), StartError>
 where
@@ -57,7 +57,7 @@ where
     }
     let start = image.start();
     cx.extra(|extra| <S::A as Arch>::Regs::begins_with(extra, start.thread));
-    *cx.regs() = NtRegs::begins(start, number);
+    *cx.regs() = NtRegs::begins(start, number, its_file);
     Ok(())
 }
 /// So many parts are looked at, and then others get a turn.
