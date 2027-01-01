@@ -34,6 +34,8 @@ pub mod mistakes;
 mod mutexes;
 mod nt;
 mod objects;
+#[cfg(test)]
+mod open_names;
 mod opens;
 mod pipe_names;
 mod pipes;
