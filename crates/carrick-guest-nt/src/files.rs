@@ -25,7 +25,7 @@ use carrick_nt_abi::{
 };
 use carrick_nt_payload::DRIVE;
 use carrick_nt_user::{Claim, Comes, FileAsked, is_same_name, may_name};
-use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, Top, Until};
+use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, PositionL, Top, Until};
 use carrick_wire::{Cursor, Racy, bytes_of, index, laid_out, low_half, record, sent, wrong};
 use core::{
     iter,
@@ -170,7 +170,7 @@ impl<S: Sys> File<S> {
         FileFacts {
             len: self.attr.size,
             number: self.attr.id.nr,
-            changed: since_1601(self.attr.modified),
+            changed: since_1601(self.attr.times.written),
             attributes: attributes(&self.attr),
             links: if self.is_folder() { 1 } else { self.attr.links },
         }
@@ -789,7 +789,8 @@ where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let its = asks(cx, me.stops(), |cx, until| {
-        file.node.whole_tree(&mut cx.at, &cx.me, until)
+        file.node
+            .whole_tree(&mut cx.at, &Asker::nobody(&cx.me), until)
     })?;
     Ok(its.bytes)
 }
@@ -852,7 +853,7 @@ where
 {
     if path.deep == 0 {
         // The drive's own folder is only a backslash.
-        return match before(&mut cx.at, (&cx.me, &cx.space), rest, "") {
+        return match before(&mut cx.at.lend(), (&cx.me, &cx.space), rest, "") {
             Ok(_) => Ok(()),
             Err(why) => is_over(cx, why).map(|_| ()),
         };
@@ -932,13 +933,13 @@ where
     })?;
     let its = its.ok_or(NtStatus::STATUS_FILE_CORRUPT_ERROR)?;
     let name = str::from_utf8(&its.name).unwrap_or_default();
-    let wrote = before(&mut cx.at, (&cx.me, &cx.space), rest, name);
+    let wrote = before(&mut cx.at.lend(), (&cx.me, &cx.space), rest, name);
     *node = its.above;
     Ok(wrote)
 }
 /// A backslash and this name go to the end of the room.
 fn before<S: Sys>(
-    at: &mut At<'_, Top>,
+    at: &mut At<'_, PositionL>,
     (me, space): (&Current<'_, S>, &Space<S>),
     rest: UserRange,
     name: &str,
@@ -979,7 +980,7 @@ impl Room {
     /// Bare: a name in UTF-16.
     fn adds<S: Sys>(
         &mut self,
-        at: &mut At<'_, Top>,
+        at: &mut At<'_, PositionL>,
         (me, space): (&Current<'_, S>, &Space<S>),
         name: impl Iterator<Item = u16> + Clone,
         attr: &Attr,
@@ -996,7 +997,7 @@ impl Room {
             its.and_then(|at| range(at, len))
                 .ok_or(Pause::Memory(AccessError::Fault { done: 0 }))
         };
-        let changed = since_1601(attr.modified);
+        let changed = since_1601(attr.times.written);
         let entry = Entry {
             next: 0,
             place: 0,
@@ -1034,7 +1035,7 @@ impl Room {
 ///
 /// Bare: a name in UTF-16.
 fn put_name<S: Sys>(
-    at: &mut At<'_, Top>,
+    at: &mut At<'_, PositionL>,
     (me, to): (&Current<'_, S>, &mut Transfer<'_, S>),
     mut name: impl Iterator<Item = u16>,
 ) -> Result<(), AccessError> {
@@ -1096,7 +1097,7 @@ where
     while next < DOTS && !is_full {
         let mine = file.attr;
         let dots = iter::repeat_n(u16::from(b'.'), index(next.saturating_add(1)));
-        match room.adds(&mut cx.at, (&cx.me, &cx.space), dots, &mine) {
+        match room.adds(&mut cx.at.lend(), (&cx.me, &cx.space), dots, &mine) {
             Ok(()) => next = next.saturating_add(1),
             Err(why) => is_full = is_over(cx, why)?,
         }
