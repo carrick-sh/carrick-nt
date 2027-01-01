@@ -19,7 +19,7 @@ use carrick_files::{
     OwnerBytes, Refused, SameNames, Seen, Stamps, TreeId, Whose,
 };
 use carrick_kernel::Secret;
-use carrick_mem::Vacant;
+use carrick_mem::{TakeError, Vacant};
 use carrick_nt_abi::OpenOptions;
 use carrick_nt_payload::{IN_MEMORY, Kept};
 use carrick_nt_user::{
@@ -158,22 +158,32 @@ fn wanted<S: Sys>(
     cx: &mut Cx<'_, S>,
     root: &Node<S>,
 ) -> Result<Option<(Node<S>, Limits)>, StartError> {
-    let mut here = root.clone();
-    for name in [DRIVE, IN_MEMORY] {
-        let name = Name::new(name.as_bytes()).map_err(|_| StartError::BadProgram)?;
-        let by = &us(&cx.me);
-        let found = here.lookup(&mut cx.at, by, name, Until::default());
-        let Some(found) = found.map_err(refused)? else {
-            return Ok(None);
-        };
-        here = found
-    }
+    let Some(drive) = below(cx, root, DRIVE)? else {
+        return Ok(None);
+    };
+    let Some(here) = below(cx, &drive, IN_MEMORY)? else {
+        return Ok(None);
+    };
     let by = &us(&cx.me);
     let attr = here.attr(&mut cx.at, by, Until::default());
     let most = Kept::of(&attr.map_err(refused)?.owner).most;
     let files = most.map(|most| most.get().into());
     let files = files.filter(|_| !wrong!(AFolderInMemoryHasNoEnd));
     Ok(most.map(|_| (here, Limits { files })))
+}
+/// What the image has of this name in a folder.
+///
+/// Bare: one of our own names.
+#[inline(never)]
+fn below<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    above: &Node<S>,
+    name: &str,
+) -> Result<Option<Node<S>>, StartError> {
+    let name = Name::new(name.as_bytes()).map_err(|_| StartError::BadProgram)?;
+    let by = &us(&cx.me);
+    let found = above.lookup(&mut cx.at, by, name, Until::default());
+    found.map_err(refused)
 }
 #[inline(never)]
 fn grown<S: Sys>(
@@ -319,16 +329,28 @@ where
     let mut room = Some(Vacant::new(&mut cx.at)?);
     let wants = Wants::of(asked, name, cx.kernel().now().wall);
     let (node, found) = looks(cx, me, &here.node, &wants, &mut room)?;
-    let counts = found.claim.map(|claim| (Which::of(found.attr.id), claim));
     here.goes_to(node, found.attr, name);
-    let of = (session, &*here, (found.rights, asked));
+    Ok((opened(cx, me, here, (&found, asked), taken)?, found.done))
+}
+/// It's in the table already, and leaves that if there is no memory for the rest.
+#[inline(never)]
+fn opened<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    here: &Here<S>,
+    (found, asked): (&Found, FileAsked),
+    taken: Taken<S>,
+) -> Result<Ref<File<S>>, TakeError> {
+    let session = &me.process.session;
+    let counts = found.claim.map(|claim| (Which::of(found.attr.id), claim));
+    let of = (session, here, (found.rights, asked));
     let file = asked::new_file(cx, me.process.kind, of, (counts, taken));
     if file.is_err()
         && let Some((which, claim)) = counts
     {
         session.leaves(&mut cx.at, which, claim)
     }
-    Ok((file?, found.done))
+    file
 }
 impl<S: Sys> Here<S> {
     fn goes_to(&mut self, node: Node<S>, attr: Attr, name: &OneName) {
@@ -368,13 +390,7 @@ where
         });
         said.as_ref().map(drop).map_err(|_| Refused)
     };
-    let mut bytes = [0; Name::LONGEST];
-    let node = match units.and_then(|units| in_bytes(units, &mut bytes)) {
-        Some(name) => asks_about(cx, me.stops(), above, (name, wants), &mut look)?,
-        // Nobody can have it.
-        None if wants.asked.may_make() => return Err(NtStatus::STATUS_OBJECT_NAME_INVALID.into()),
-        None => return Err(NtStatus::STATUS_OBJECT_NAME_NOT_FOUND.into()),
-    };
+    let node = asks_about(cx, me.stops(), above, (units, wants), &mut look)?;
     let found = said?;
     #[cfg(carrick_planted)]
     if let Some(claim) = found.claim
@@ -387,17 +403,26 @@ where
     Ok((node.ok_or(NtStatus::STATUS_FILE_CORRUPT_ERROR)?, found))
 }
 /// `None` if the look has said no.
+///
+/// Bare: a name in UTF-16, if it isn't longer than any of ours.
 #[inline(never)]
 fn asks_about<S: Sys>(
     cx: &mut Cx<'_, S>,
     mine: &Stops<S>,
     above: &Node<S>,
-    (name, wants): (Name<'_>, &Wants<'_>),
+    (units, wants): (Option<&[u16]>, &Wants<'_>),
     look: &mut Look<'_>,
 ) -> Result<Option<Node<S>>, Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
+    let mut bytes = [0; Name::LONGEST];
+    let name = match units.and_then(|units| in_bytes(units, &mut bytes)) {
+        Some(name) => name,
+        // Nobody can have it.
+        None if wants.asked.may_make() => return Err(NtStatus::STATUS_OBJECT_NAME_INVALID.into()),
+        None => return Err(NtStatus::STATUS_OBJECT_NAME_NOT_FOUND.into()),
+    };
     let kind = match wants.kind {
         Kind::Folder => NewKind::Folder,
         Kind::File | Kind::Link | Kind::Special => NewKind::File,

@@ -89,7 +89,7 @@ impl Names {
         let gone = Err(NtStatus::STATUS_OBJECT_NAME_NOT_FOUND);
         let is = path.map_err(|why| match why {
             Early::Refused(why) => why,
-            _ => unreachable!("nobody ends it"),
+            Early::Unwritten | Early::Dying | Early::Moved => unreachable!("nobody ends it"),
         });
         assert_eq!(
             is, gone,

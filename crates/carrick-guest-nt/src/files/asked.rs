@@ -135,9 +135,23 @@ where
     let mut here = here_is(cx, me, root)?;
     asked.kinds_agree()?;
     let refused = NtStatus::STATUS_INVALID_PARAMETER;
+    goes_in(cx, me, &mut here, (path, refused), (asked, along))
+}
+/// Goes the whole way, and opens what is at its end. `refused` is as in [`walks`].
+#[inline(never)]
+pub(super) fn goes_in<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    here: &mut Here<S>,
+    (path, refused): (UserRange, NtStatus),
+    what: (FileAsked, GoesAlong),
+) -> Result<(NtHandle, FileDone), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
     let mut name = OneName::NONE;
-    let went = walks(cx, me.stops(), (&mut here, &mut name), path, refused);
-    comes_in(cx, me, (went, &mut here, &name), (asked, along))
+    let went = walks(cx, me.stops(), (here, &mut name), path, refused);
+    comes_in(cx, me, (went, here, &name), what)
 }
 /// Such a name begins with a backslash, and none of those is written yet: our `kernel32` has its own way to the drive.
 fn without_a_root<S: Sys>(cx: &mut Cx<'_, S>, path: UserRange) -> Early {
@@ -189,7 +203,7 @@ pub(super) fn there_is(attr: &Attr) -> Result<There, NtStatus> {
 }
 /// The last part, whoever asks: whether it may have what is there, whether the others share it, and then a handle.
 #[inline(never)]
-pub(super) fn comes_in<S: Sys>(
+fn comes_in<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
     (went, here, name): (Result<Went, Early>, &mut Here<S>, &OneName),
@@ -274,5 +288,5 @@ pub(super) fn new_file<S: Sys>(
         session: session.clone(),
         _taken: taken,
     };
-    Ok(Ref::new(&mut cx.at, &kind.files, file)?)
+    Ref::new(&mut cx.at, &kind.files, file)
 }

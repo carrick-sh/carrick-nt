@@ -470,8 +470,9 @@ where
         NtStatus::STATUS_OBJECT_NAME_NOT_FOUND
     };
     let (mut next, place) = next.ok_or(not_there)?;
-    if let Some(memory) = here.memory.take() {
-        memory.goes(Way::Down, &mut next)
+    if let Some(memory) = &here.memory {
+        memory.goes(Way::Down, &mut next);
+        here.memory = None
     }
     let above = mem::replace(&mut here.node, next);
     here.attr = about(cx, mine, &here.node)?;
@@ -541,31 +542,33 @@ where
     }
     Ok(Went::ToItsEnd)
 }
-/// Opens what has this path.
+/// Where a path is. The program says how long it is, and could say any number. Whoever reads a path never pauses for a long name, so there is a longest one.
 ///
-/// The program says how long the path is, and could say any number. Whoever reads a path never pauses for a long name, so there is a longest one.
+/// Bare: an address and a count of units, as the program has written them.
+fn path_of(path: u64, units: u64) -> Result<UserRange, NtStatus> {
+    /// "A maximum total path length of 32,767 characters" ("Maximum Path Length Limitation").
+    const LONGEST: usize = 32_767;
+    let units = index_of(units);
+    if units > LONGEST && !wrong!(APathHasNoEnd) {
+        return Err(NtStatus::STATUS_OBJECT_NAME_INVALID);
+    }
+    let len = units.checked_mul(size_of::<u16>());
+    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+    len.and_then(|len| range(path, len)).ok_or(nowhere)
+}
+/// Opens what has this path.
 pub(crate) fn open<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    /// "A maximum total path length of 32,767 characters" ("Maximum Path Length Limitation").
-    const LONGEST: usize = 32_767;
     let [path, units, first, second] = call.first;
     let asked = FileAsked::of_words([first, second])?;
     asked.kinds_agree()?;
-    let units = index_of(units);
-    if units > LONGEST && !wrong!(APathHasNoEnd) {
-        return Err(NtStatus::STATUS_OBJECT_NAME_INVALID.into());
-    }
-    let len = units.checked_mul(size_of::<u16>());
-    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
-    let path = len.and_then(|len| range(path, len)).ok_or(nowhere)?;
+    let path = path_of(path, units)?;
     let mut here = drive_of(cx, me)?;
     let refused = NtStatus::STATUS_OBJECT_NAME_INVALID;
-    let mut name = OneName::NONE;
-    let went = walks(cx, me.stops(), (&mut here, &mut name), path, refused);
-    let went = (went, &mut here, &name);
-    let (handle, done) = asked::comes_in(cx, me, went, (asked, GoesAlong::No))?;
+    let what = (asked, GoesAlong::No);
+    let (handle, done) = asked::goes_in(cx, me, &mut here, (path, refused), what)?;
     cx.regs().gives([handle.as_u64(), done as u64]);
     Ok(())
 }

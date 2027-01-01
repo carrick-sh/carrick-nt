@@ -11,10 +11,9 @@ use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::Cx;
 use carrick_mem::{Sys, Transfer};
 use carrick_nt_abi::{
-    FileFacts, GuestVa, HandleKind, IoStatusBlock, NtHandle, NtServiceId, NtStatus, Opens,
-    ProcessUse, ProgramTimes, VOLUME_NUMBER, file::FOLDER,
+    GuestVa, HandleKind, IoStatusBlock, NtHandle, NtServiceId, NtStatus, Opens, ProcessUse,
+    ProgramTimes, VOLUME_NUMBER, file::FOLDER,
 };
-use carrick_sync::{At, Top};
 use carrick_wire::{Cursor, Racy, bytes_of, laid_out, low_half, must, record, wrong};
 use core::mem::offset_of;
 
@@ -440,10 +439,7 @@ impl OfAHandle {
                 its: rights_of(its),
             })),
             (OfAHandle::Mode, _) => Ok(Says::Bits(Bits { its: mode_of(its) })),
-            (OfAHandle::All, Object::File(file)) => {
-                let facts = facts(cx, me.stops(), file)?;
-                Ok(Says::All(all_of(&mut cx.at, (file, facts), its)))
-            }
+            (OfAHandle::All, Object::File(file)) => all_of(cx, me, file, its),
             (OfAHandle::Volume, Object::File(_)) => Ok(Says::Volume(Volume {
                 made: 0,
                 number: VOLUME_NUMBER,
@@ -522,14 +518,20 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
         | Object::Job(_) => 0,
     }
 }
+#[inline(never)]
 fn all_of<S: Sys>(
-    at: &mut At<'_, Top>,
-    (file, facts): (&File<S>, FileFacts),
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    file: &File<S>,
     its: &Object<S>,
-) -> All {
+) -> Result<Says, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let facts = facts(cx, me.stops(), file)?;
     let path = file.path();
     let is_folder = facts.attributes & FOLDER != 0;
-    All {
+    Ok(Says::All(All {
         made: facts.made,
         read: facts.changed,
         written: facts.changed,
@@ -543,7 +545,7 @@ fn all_of<S: Sys>(
         number: facts.number,
         extended_len: 0,
         rights: rights_of(its),
-        place: file.place(at),
+        place: file.place(&mut cx.at),
         mode: mode_of(its),
         aligned: 0,
         name_len: path.letters().saturating_mul(2),
@@ -553,7 +555,7 @@ fn all_of<S: Sys>(
         } else {
             path.letter
         },
-    }
+    }))
 }
 /// The kinds are `FILE_DEVICE_NAMED_PIPE`, `FILE_DEVICE_NULL` and `FILE_DEVICE_DISK`. The other numbers are what Windows says of them (`node_reads.json`, and of a pipe `node_reads-pipes.json`).
 fn device_of<S: Sys>(its: &Object<S>) -> Device {
