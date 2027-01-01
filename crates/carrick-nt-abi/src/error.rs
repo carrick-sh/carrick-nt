@@ -25,6 +25,8 @@ impl Win32Error {
     pub const INVALID_HANDLE: Self = Self(6);
     /// ERROR_NOT_ENOUGH_MEMORY (8).
     pub const NOT_ENOUGH_MEMORY: Self = Self(8);
+    /// ERROR_COMMITMENT_LIMIT (1455): more memory than there can be.
+    pub const COMMITMENT_LIMIT: Self = Self(1455);
     /// ERROR_NO_MORE_FILES (18): a list of a folder is at its end.
     pub const NO_MORE_FILES: Self = Self(18);
     /// ERROR_BAD_LENGTH (24): a program has no room for all of an answer.
@@ -200,6 +202,7 @@ impl Win32Error {
                 Self::INVALID_HANDLE
             }
             NtStatus::STATUS_NO_MEMORY => Self::NOT_ENOUGH_MEMORY,
+            NtStatus::STATUS_COMMITMENT_LIMIT => Self::COMMITMENT_LIMIT,
             NtStatus::STATUS_INVALID_IMAGE_FORMAT => Self::BAD_EXE_FORMAT,
             NtStatus::STATUS_INVALID_PARAMETER
             | NtStatus::STATUS_UNABLE_TO_FREE_VM

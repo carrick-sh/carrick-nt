@@ -224,6 +224,12 @@ carrick_wire::mistakes! {
     ACallReachesTheNextRegion => ["carrick-nt two_regions_side_by_side" says "a call goes over the border"];
     /// Any page of a region is good enough to give all of it back.
     ARegionGoesFromItsMiddle => ["carrick-nt a_region_comes_and_goes" says "a region goes from its middle"];
+    /// A program commits more than the whole machine has, and hears that it's there.
+    WhatNeverFitsIsCommitted => ["carrick-nt nobody_commits_more_than_there_is_as_on_windows" says "it isn't as on Windows"];
+    /// A program commits pages that are there already, and they count once more.
+    WhatIsThereIsNewAgain => ["carrick-guest-nt memory::tests::only_new_pages_can_be_too_many" says "new ones count"];
+    /// A name that isn't there has nothing but a backslash behind it, and the program hears that a folder on the way is missing.
+    ABackslashIsAnotherName => ["carrick-nt a_name_of_blanks_is_no_name_as_on_windows" says "it isn't as on Windows"];
     /// To commit a page again gives a new one.
     ACommitTakesTheBytes => ["carrick-nt a_page_keeps_its_bytes" says "a byte that the program has written"];
     /// The pages before one that isn't there have the new protection already, and the call has failed.
