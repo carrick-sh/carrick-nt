@@ -391,6 +391,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "SetConsoleCtrlHandler",
             "SetConsoleTitleW",
             "SetCurrentDirectoryW",
+            "SetEndOfFile",
             "SetEnvironmentVariableW",
             "SetErrorMode",
             "SetEvent",
