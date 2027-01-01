@@ -42,6 +42,12 @@ shaped like Linux by accident.
    - **Ours:** `ntdll`, `kernel32` and others that stand between a program and the
      kernel (owner, 2026-12-24). How we read "absolutely needs": a program on our way
      calls the function, and nothing else can give it. Nothing is written in advance.
+   - **Ours too: a small `cmd.exe`,** because programs such as Node start others through
+     it. It starts one program with its words as they are and ends with that program's
+     number. It knows `<`, `>`, `|`, `%NAME%`, `echo`, `set`, `cd`, `exit` and `pause`,
+     and it has the message for a name that nobody has. It does no more: no batch files,
+     no `&&`, `for` or `if`. Real Windows is asked before its code is written.
+     (Owner, 2027-01-01)
    - **Not ours:** Microsoft's runtime libraries for C and C++, such as
      `vcruntime140.dll` and `ucrtbase.dll`. We depend on them and don't ship them.
      Whoever builds an image gets them and puts them in. (Owner, 2026-12-29) Taking a
