@@ -855,6 +855,12 @@ pub const SOCKET_BYTES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/socket_bytes",
     kind: Kind::Program,
 };
+/// How TCP sockets on 127.0.0.1 end: a connect that is cancelled or closed while it waits, a program's end, a close with something that waits, and who gets the port afterwards.
+pub const SOCKET_ENDS: Kept = Kept {
+    file: "socket_ends.exe",
+    package: "crates/carrick-conformance-nt/fixtures/socket_ends",
+    kind: Kind::Program,
+};
 /// Removing files and folders: by a handle in two ways, by a name and with the last handle, and what others can do meanwhile.
 pub const DELETE_RULES: Kept = Kept {
     file: "delete_rules.exe",
@@ -970,7 +976,7 @@ pub const OTHER_FILES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/other_files",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 143] = [
+pub const ALL: [Kept; 144] = [
     OTHER_FILES,
     FOLDER_CHANGES,
     COPY_RULES,
@@ -985,6 +991,7 @@ pub const ALL: [Kept; 143] = [
     START_INFO,
     SOCKET_MEETS,
     SOCKET_BYTES,
+    SOCKET_ENDS,
     NAMED_PIPES_MORE,
     DELETE_RULES,
     PIPE_OPERATIONS,
