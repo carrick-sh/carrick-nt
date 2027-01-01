@@ -512,16 +512,10 @@ static OPENS: [(&str, &str); 2] = [
     ),
 ];
 /// The same.
-static GOES: [(&str, &str); 2] = [
-    (
-        "  0x8: 0xc00000bb, and without that 0x0; then it's in the list",
-        "  0x8: 0xc00000bb, and without that 0xc00000bb; then it's in the list",
-    ),
-    (
-        "  it becomes read-only meanwhile: 0, and it's not in the list (2)",
-        "  it becomes read-only meanwhile: 0, and it's in the list",
-    ),
-];
+static GOES: [(&str, &str); 1] = [(
+    "  0x8: 0xc00000bb, and without that 0x0; then it's in the list",
+    "  0x8: 0xc00000bb, and without that 0xc00000bb; then it's in the list",
+)];
 /// The same.
 static MISTAKES: [(&str, &str); 3] = [
     (

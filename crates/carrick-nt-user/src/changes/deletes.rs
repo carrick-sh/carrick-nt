@@ -114,17 +114,23 @@ pub enum Others {
 }
 /// The name after a handle has been closed, with all of its copies.
 ///
-/// Whether a file that is open by another of its names keeps a name that goes was never asked. Here it doesn't.
+/// Whoever has the file open by another of its names keeps none of this one.
 pub fn closes(its: Its, leaves: Leaves, others: Others) -> Name {
     let name = match (its.name, leaves) {
         (Name::Gone, _) => return Name::Gone,
         (Name::Going, Leaves::TakesTheName) if !wrong!(ANameWaitsForEverybody) => {
             return Name::Gone;
         }
-        // What can't be deleted by a call isn't deleted by a close either. Nobody has asked what happens then.
-        (Name::There, Leaves::SaysThatItGoes) => its
-            .after(Deletes(DeleteFlags::GOES), leaves)
-            .map_or(Name::There, |(name, _)| name),
+        // The mark was asked at the open, and doesn't count any more. A folder stays if it has got a name meanwhile. For a file that is in some program's memory nobody has asked.
+        (Name::There, Leaves::SaysThatItGoes) => {
+            let says = if wrong!(AMarkHoldsAFileThatGoes) {
+                DeleteFlags::GOES
+            } else {
+                DeleteFlags::GOES.with(DeleteFlags::EVEN_READ_ONLY)
+            };
+            its.after(Deletes(says), leaves)
+                .map_or(Name::There, |(name, _)| name)
+        }
         (name, _) => name,
     };
     match (name, others) {
@@ -132,7 +138,7 @@ pub fn closes(its: Its, leaves: Leaves, others: Others) -> Name {
         (name, _) => name,
     }
 }
-/// Whether a file may be opened so that it goes with its handle. It was asked for a new one with the mark, and Windows doesn't make that.
+/// Whether a file may be opened so that it goes with its handle. A new one with the mark isn't made either.
 pub const fn goes_with_its_handle(marks: FileMarks) -> Result<(), NtStatus> {
     if is_read_only(marks) {
         return Err(NtStatus::STATUS_CANNOT_DELETE);

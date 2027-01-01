@@ -641,6 +641,8 @@ carrick_wire::mistakes! {
     AHandleKeepsNoTime => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 152, `  it reads 0 and writes 0:"];
     /// A handle says that a name goes at once, and then that it goes, and the name doesn't wait for the others.
     AnEarlierWordCounts => ["carrick-nt-user copies::a_handles_last_word_counts_as_on_windows" says "in line 5, `  at once, and by class 13 that it stays"];
+    /// A file is opened so that it goes with its handle, becomes read-only meanwhile, and stays.
+    AMarkHoldsAFileThatGoes => ["carrick-nt-user copies::a_handles_last_word_counts_as_on_windows" says "`  it becomes read-only meanwhile: 0, and it's not in the list (2)`"];
     /// A handle that may only read gives its file another name.
     AnyHandleSetsAll => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 585, `the handle may read: 0xc0000022"];
     /// A file is made shorter while some program has the end of it in its memory.
