@@ -50,6 +50,7 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::DLL_INIT_FAILED => "A library couldn't begin.",
         Win32Error::PROC_NOT_FOUND => "The library has no function with this name.",
         Win32Error::SIGNAL_REFUSED => "The thread has been suspended too often.",
+        Win32Error::NO_SOCKET => "There is no such socket.",
         Win32Error::SOCKETS_FAULT => "There is no place for the answer.",
         Win32Error::SOCKETS_VERSION => "There is no such old version of sockets.",
         Win32Error::SOCKETS_NOT_BEGUN => "The program hasn't begun with sockets yet.",
