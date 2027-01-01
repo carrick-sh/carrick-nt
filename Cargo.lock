@@ -655,6 +655,7 @@ version = "0.1.0"
 dependencies = [
  "carrick-built-files",
  "carrick-nt-abi",
+ "carrick-nt-user",
  "carrick-wire",
  "libc",
  "proptest",
