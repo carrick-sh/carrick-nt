@@ -24,7 +24,7 @@ use carrick_nt_abi::{FileLen, OpenOptions};
 use carrick_nt_payload::{IN_MEMORY, Kept, Room};
 use carrick_nt_user::{
     FileDone, NewNames,
-    changes::{Event, Leaves, Moments, What, new_marks, touches, written_over},
+    changes::{Event, Keeps as TimesKept, Leaves, Moments, What, new_marks, touches, written_over},
     first_letter,
     open_names::is_emptied,
 };
@@ -223,7 +223,7 @@ pub(super) fn us<'a, S: Sys>(me: &'a Current<'a, S>) -> Asker<'a, S> {
     static NOBODY: () = ();
     Asker::of(WHOSE, me, &NOBODY)
 }
-fn kept(marks: FileMarks) -> OwnerBytes {
+pub(super) fn kept(marks: FileMarks) -> OwnerBytes {
     let (marks, room) = (marks.as_u32(), None);
     Kept { marks, room }.into()
 }
@@ -417,7 +417,7 @@ where
     // Nobody waits for a free file, so a program that has been ended would still empty it.
     let lives = cx.me.word().alive().map_err(|_| Early::Dying);
     let emptied = lives
-        .and_then(|()| bytes::has_length(cx, mine, node, FileLen(0)))
+        .and_then(|()| bytes::has_length(cx, mine, node, (FileLen(0), TimesKept::default())))
         .and_then(|()| gets_its_marks(cx, mine, node, asked));
     if let Err(why) = emptied {
         if !wrong!(AFileThatStaysFullStaysOpen) {

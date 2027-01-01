@@ -24,7 +24,9 @@ use carrick_nt_abi::{
 };
 use carrick_nt_payload::{DRIVE, Kept};
 use carrick_nt_user::{
-    Claim, Comes, FileAsked, is_same_name, may_name,
+    Claim, Comes, FileAsked,
+    changes::Keeps,
+    is_same_name, may_name,
     open_names::{Empties, Entry as NameEntry, IsOpen, Meets},
 };
 use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, PositionL, Until};
@@ -128,6 +130,8 @@ pub(crate) struct File<S: Sys> {
     listed: Option<Listed<S>>,
     next: Position<S>,
     handles: Locked<Handles, ObjectL, S>,
+    /// The times that its handles leave alone, whatever they do. Another open of the same file has its own.
+    keeps: Locked<Keep, ObjectL, S>,
     /// By which entry of its folder it was opened. `None` in an image, and for the root of a tree.
     entry: Option<NameEntry>,
     session: Ref<Session<S>>,
@@ -142,6 +146,11 @@ struct Handles {
     open: Option<IsOpen>,
 }
 impl Law for Handles {
+    /// Nobody waits for it.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+struct Keep(Keeps);
+impl Law for Keep {
     /// Nobody waits for it.
     fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
 }
@@ -169,6 +178,9 @@ impl<S: Sys> File<S> {
         if is_last && !wrong!(TheLastUseClosesAFile) {
             self.closes(at)
         }
+    }
+    fn keeps<H: Level>(&self, at: &mut At<'_, H>) -> Keeps {
+        self.keeps.with(at, |its, _| its.0)
     }
     /// It's in the table, and gets its first handle next.
     fn comes_in<H: Level>(&self, at: &mut At<'_, H>, open: IsOpen) {

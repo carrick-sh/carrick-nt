@@ -29,7 +29,12 @@ extern "system" {
     fn carrick_close(handle: NtHandle) -> NtStatus;
 }
 
-unsafe fn sets(file: NtHandle, class: u32, what: GuestVa, len: u32) -> Result<(), Win32Error> {
+pub(crate) unsafe fn sets(
+    file: NtHandle,
+    class: u32,
+    what: GuestVa,
+    len: u32,
+) -> Result<(), Win32Error> {
     let mut block = IoStatusBlock::default();
     done(NtSetInformationFile(file, &mut block, what, len, class))
 }

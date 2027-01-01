@@ -2,13 +2,13 @@
 //!
 //! What a path means and what a program wants of a file is in `carrick-nt-user`, where it can be tested. Here are the calls.
 use crate::{
-    gives, marked, pipes::open_pipe, process, says, taken, text, NtReadFile, NtWriteFile,
-    ResetEvent, SetEvent, SetLastError, WaitForSingleObject,
+    changes::sets, gives, marked, pipes::open_pipe, process, says, taken, text, NtReadFile,
+    NtWriteFile, ResetEvent, SetEvent, SetLastError, WaitForSingleObject,
 };
 use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
-    FileFacts, FileRights, FileShares, FolderEntry, GuestVa, IoStatusBlock, Lists, NtHandle,
-    NtStatus, ObjectAttributes, OpenOptions, Opens, UnicodeString, Win32Error,
+    BasicInfo, FileFacts, FileRights, FileShares, FileTime, FolderEntry, GuestVa, IoStatusBlock,
+    Lists, NtHandle, NtStatus, ObjectAttributes, OpenOptions, Opens, UnicodeString, Win32Error,
 };
 use carrick_nt_user::{
     fits, fits_pattern, is_over, its_ending, may_lie_beside, may_search, names_in, names_no_folder,
@@ -1102,6 +1102,10 @@ pub unsafe extern "system" fn FindClose(handle: GuestVa) -> i32 {
     }))
 }
 
+/// To change what has the name, and not its bytes: a file or a folder, and everybody else may do all meanwhile.
+fn by_its_handle(rights: FileRights) -> FileAsked {
+    FileAsked::to_open(rights, FileShares::ALL, OpenOptions::WAITS)
+}
 /// Somebody wants to change something. It says what is wrong with the name first, as Windows does, and then that nobody can.
 unsafe fn no_change(name: *const u16) -> Win32Error {
     facts_by_name(name).map_or_else(|why| why, |_| Win32Error::ACCESS_DENIED)
@@ -1145,7 +1149,7 @@ pub unsafe extern "system" fn CreateDirectoryW(name: *const u16, _security: Gues
     let made = open(name, FileAsked::to_make_a_folder());
     yes(made.and_then(|(folder, _)| done(carrick_close(folder))))
 }
-/// Nobody's marks change here. A file that somebody has given the program is only for reading, and whoever says that hears yes.
+/// The marks of a file or a folder in the folder in memory. A file that somebody has given the program is only for reading, and whoever says that hears yes.
 ///
 /// Citations:
 /// - Microsoft Learn: SetFileAttributesW function
@@ -1154,10 +1158,36 @@ pub unsafe extern "system" fn CreateDirectoryW(name: *const u16, _security: Gues
 /// The name has to end with a zero.
 #[no_mangle]
 pub unsafe extern "system" fn SetFileAttributesW(name: *const u16, wanted: u32) -> i32 {
-    match facts_by_name(name) {
-        Ok(facts) if wanted == READ_ONLY && facts.attributes == READ_ONLY => 1,
-        _ => yes(Err(no_change(name))),
-    }
+    /// `FILE_ATTRIBUTE_NORMAL`. 0 by a handle means that nothing changes, and by a name no mark at all.
+    const NO_MARKS: u32 = 0x80;
+    let rights = FileRights::WRITE_MARKS.with(FileRights::WAIT);
+    let file = match open(name, by_its_handle(rights)) {
+        Ok((file, _)) => file,
+        Err(Win32Error::ACCESS_DENIED) => {
+            return match facts_by_name(name) {
+                Ok(facts) if wanted == READ_ONLY && facts.attributes == READ_ONLY => 1,
+                _ => yes(Err(no_change(name))),
+            };
+        }
+        Err(why) => return yes(Err(why)),
+    };
+    // A file that is called a folder stays a file (`time_rules.json`).
+    let marks = match wanted & !FOLDER {
+        0 => NO_MARKS,
+        marks => marks,
+    };
+    let info = BasicInfo {
+        made: FileTime(0),
+        read: FileTime(0),
+        written: FileTime(0),
+        changed: FileTime(0),
+        marks,
+        unused: 0,
+    };
+    let what = GuestVa::new((&raw const info) as u64);
+    let set = sets(file, 4, what, size_of::<BasicInfo>() as u32);
+    let closed = done(carrick_close(file));
+    yes(set.and(closed))
 }
 /// For a pipe: comes back once the other side has read all that is in it. If that side has gone and hasn't, the last error is 109. What is written to a file is in it at once, so nothing waits
 /// there. "The file handle must have the GENERIC_WRITE access right", and for a file the right to append is enough (`write_rules.json`).

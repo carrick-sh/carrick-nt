@@ -4,8 +4,8 @@ use super::{common::*, ours::*};
 use carrick::{LaunchSpec, Machine};
 use carrick_arch::PAGE;
 use carrick_nt::{Folder, Parameters, Program};
-use carrick_nt_abi::{FileRights, NtServiceId as Of, NtStatus, OpenOptions};
-use carrick_wire::bytes_of;
+use carrick_nt_abi::{FileFacts, FileRights, NtServiceId as Of, NtStatus, OpenOptions};
+use carrick_wire::{Cursor, bytes_of};
 
 pub const RECORDED: &str = include_str!("../../../../tests/oracle/receipts/open_rules.json");
 /// All lines of the program, as it has written them.
@@ -213,9 +213,25 @@ pub const GOOD: NtStatus = NtStatus::STATUS_SUCCESS;
 pub const DENIED: NtStatus = NtStatus::STATUS_ACCESS_DENIED;
 pub const SHARING: NtStatus = NtStatus::STATUS_SHARING_VIOLATION;
 
+/// What the kernel has said of files in a row from this place on, the nth of them.
+pub fn facts_at(found: &Found, from: u64, nth: usize) -> FileFacts {
+    let at = usize::try_from(from - ROOM).expect("in the room") + nth * size_of::<FileFacts>();
+    let mut from = Cursor::starting(&found.room, at).expect("a place");
+    let mut word = || from.take::<u64>().expect("a number");
+    let [len, number, made, changed, last] = [(); 5].map(|()| word());
+    FileFacts {
+        len,
+        number,
+        made,
+        changed,
+        attributes: last as u32,
+        links: (last >> 32) as u32,
+    }
+}
+
 // Reads what to do from `C:\table`, 64 bytes each time, and writes two numbers for each to its output.
 // `[rsp + 0x80]` is the access, then what is shared, how to open, the flags, and the name. The answer is the handle and the last error, which was 77 before.
-// If the access is -2, it makes a folder with that name, and with -3 it asks for its marks. If it's all ones, it closes the handle that came of the entry with that number, and says what `CloseHandle` says.
+// If the access is -2, it makes a folder with that name, with -3 it asks for its marks, with -4 it gives it those that are shared, with -5 the file goes, and with -6 the folder. If it's all ones, it closes the handle that came of the entry with that number, and says what `CloseHandle` says.
 file!(
     opens_a_table,
     [
@@ -229,6 +245,9 @@ file!(
         57 "ExitProcess",
         58 "CreateDirectoryW",
         59 "GetFileAttributesW",
+        63 "SetFileAttributesW",
+        61 "DeleteFileW",
+        62 "RemoveDirectoryW",
     ],
     "sub rsp, 0x2c8",
     "mov ecx, -11",
@@ -267,6 +286,12 @@ file!(
     "je 31f",
     "cmp edx, -3",
     "je 32f",
+    "cmp edx, -4",
+    "je 33f",
+    "cmp edx, -5",
+    "je 34f",
+    "cmp edx, -6",
+    "je 35f",
     "xor r9d, r9d",
     "mov eax, [rsp + 0x88]",
     "mov [rsp + 0x20], rax",
@@ -279,6 +304,13 @@ file!(
     "call qword ptr [rip + 58f]",
     "jmp 4f",
     "32: call qword ptr [rip + 59f]",
+    "jmp 4f",
+    "33: mov edx, r8d",
+    "call qword ptr [rip + 63f]",
+    "jmp 4f",
+    "34: call qword ptr [rip + 61f]",
+    "jmp 4f",
+    "35: call qword ptr [rip + 62f]",
     "jmp 4f",
     "3: mov rcx, [rsp + r8 * 8 + 0xc0]",
     "call qword ptr [rip + 53f]",
@@ -331,6 +363,18 @@ impl<'a> Step<'a> {
     /// `GetFileAttributesW`.
     pub fn marks(name: &'a str) -> Step<'a> {
         Step::opens(u32::MAX - 2, 0, name)
+    }
+    /// `SetFileAttributesW`, which says 0 or 1.
+    pub fn gets_marks(name: &'a str, marks: u32) -> Step<'a> {
+        Step::opens(u32::MAX - 3, marks, name)
+    }
+    /// `DeleteFileW`, which says 0 or 1.
+    pub fn goes(name: &'a str) -> Step<'a> {
+        Step::opens(u32::MAX - 4, 0, name)
+    }
+    /// `RemoveDirectoryW`, which says 0 or 1.
+    pub fn goes_as_a_folder(name: &'a str) -> Step<'a> {
+        Step::opens(u32::MAX - 5, 0, name)
     }
 }
 pub const BACKUP: u32 = 0x0200_0000;

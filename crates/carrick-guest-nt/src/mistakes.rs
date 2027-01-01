@@ -744,6 +744,8 @@ carrick_wire::mistakes! {
     APlaceIsReadAndThenWritten => ["carrick-nt files_are_written_as_on_windows_by_two_cpus" says "isn't as on Windows"];
     /// A new file has none of the marks that its maker says.
     ANewFileForgetsItsMarks => ["carrick-nt a_new_file_has_the_marks_that_somebody_says" says "read-only"];
+    /// A handle has set when the file was last written to, and writes to it. The time is lost.
+    AWriteForgetsWhatIsSet => ["carrick-nt times_and_marks_are_as_somebody_says" says "this handle leaves it alone"];
     /// A new file is there, and its maker has it open only in a hold after that.
     ANewFileIsOpenLater => ["carrick-nt nobody_comes_between_a_new_file_and_its_maker" says "somebody has the file before its maker"];
 }

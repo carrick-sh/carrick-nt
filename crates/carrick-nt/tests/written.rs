@@ -6,7 +6,7 @@ mod ours;
 mod opening;
 use carrick_arch::PAGE;
 use carrick_nt::{Folder, Room};
-use carrick_nt_abi::{NtServiceId as Of, NtStatus};
+use carrick_nt_abi::{BasicInfo, FileFacts, FileTime, NtServiceId as Of, NtStatus};
 use carrick_wire::bytes_of;
 use common::*;
 use opening::*;
@@ -21,6 +21,8 @@ const FIRST_FILE: u64 = ROOT + 4;
 const SECOND_FILE: u64 = ROOT + 8;
 /// Where the calls have their status block, and a read its bytes: 16 each.
 const THEIRS: u64 = BLOCKS + 1024;
+/// Where it's written what is known of a file. Before that there is room for the handles.
+const FACTS: u64 = ROOM + 1024;
 /// So many zeros, for a long write.
 const ZEROS: u64 = DATA + 64 * PAGE as u64;
 
@@ -39,12 +41,16 @@ struct Steps {
     calls: Calls,
     /// Which call it is, what it says, how many bytes its block counts, and the bytes that a read has got.
     wanted: Vec<(usize, NtStatus, u64, Vec<u8>, String)>,
+    known: Vec<(&'static str, Knows)>,
 }
+/// What has to be so of a file.
+type Knows = fn(&FileFacts) -> bool;
 impl Steps {
     fn new() -> Steps {
         Steps {
             calls: Calls::new(),
             wanted: vec![],
+            known: vec![],
         }
     }
     fn opens(&mut self, name: &[u16], how: u32, rights: u32) {
@@ -116,6 +122,22 @@ impl Steps {
         };
         self.also(call, (status, 0, b""), what)
     }
+    /// `NtSetInformationFile` with this class and this record.
+    fn sets(&mut self, file: u64, class: u64, (record, status): (&[u8], NtStatus), what: &str) {
+        let its = self.lies(record);
+        let call = Asks {
+            number: Of::NtSetInformationFile.as_u32().into(),
+            first: [file, self.block(), its, record.len() as u64],
+            more: [class, 0, 0, 0, 0],
+        };
+        self.also(call, (status, 0, b""), what)
+    }
+    /// When it was made and written to, and its marks and names then.
+    fn is_known(&mut self, file: u64, what: &'static str, wanted: Knows) {
+        let at = FACTS + (self.known.len() * size_of::<FileFacts>()) as u64;
+        self.calls.also(asks(Of::TellsFacts, [file, at]));
+        self.known.push((what, wanted))
+    }
     fn are_as_wanted(self, room: u64) {
         let machine = machine(1);
         let (came, found) = self.calls.run(&machine, &has_room(room));
@@ -130,6 +152,10 @@ impl Steps {
             let at = usize::try_from(block + 16 - ROOM).expect("in the room");
             let got = &found.room[at..at + bytes.len()];
             assert_eq!(got, &bytes[..], "{what}")
+        }
+        for (nth, (what, is_so)) in self.known.iter().enumerate() {
+            let its = facts_at(&found, FACTS, nth);
+            assert!(is_so(&its), "{what}: {its:?}")
         }
         nothing_is_left(machine);
     }
@@ -235,6 +261,74 @@ fn a_full_disk_takes_what_has_room() {
         its.is_cut(first, 1, GOOD, "a page goes");
         its.writes(second, b"now", None, "and has room again");
         its.are_as_wanted(2 * page)
+    })
+}
+const BASICS: u64 = 4;
+const OLD: i64 = 126_444_736_001_234_567;
+const SET: i64 = 126_700_000_007_654_321;
+/// The times of making and of writing, and the marks.
+fn says(made: i64, written: i64, marks: u32) -> BasicInfo {
+    BasicInfo {
+        made: FileTime(made),
+        read: FileTime(0),
+        written: FileTime(written),
+        changed: FileTime(0),
+        marks,
+        unused: 0,
+    }
+}
+/// A handle sets times and marks, and leaves alone from then on what it has set. Another handle of the same file doesn't (`time_rules.json`).
+#[test]
+fn times_and_marks_are_as_somebody_says() {
+    /// To write, and to set marks.
+    const SETS: u32 = WRITES | 0x100;
+    alone(|| {
+        let file = letters(r"t\f");
+        let mut steps = Steps::new();
+        steps.opens(&file, 2, SETS);
+        steps.opens(&file, 1, SETS);
+        let mut sets = |file, its: &BasicInfo, status, what: &str| {
+            steps.sets(file, BASICS, (bytes_of(its), status), what)
+        };
+        let refused = NtStatus::STATUS_INVALID_PARAMETER;
+        sets(
+            FIRST_FILE,
+            &says(OLD, SET, 2),
+            GOOD,
+            "both times, and hidden",
+        );
+        sets(FIRST_FILE, &says(-3, 0, 0x20), refused, "no such time");
+        sets(FIRST_FILE, &says(0, 0, 0x10), refused, "no folder");
+        sets(FIRST_FILE, &says(0, 0, 0), GOOD, "nothing at all");
+        steps.is_known(FIRST_FILE, "as it was said", |its| {
+            (its.made, its.changed, its.attributes) == (OLD as u64, SET as u64, 2)
+        });
+        steps.writes(FIRST_FILE, b"new", None, "it writes");
+        steps.is_known(FIRST_FILE, "this handle leaves it alone", |its| {
+            its.changed == SET as u64
+        });
+        steps.writes(SECOND_FILE, b"new", None, "another one writes");
+        steps.is_known(FIRST_FILE, "the other one doesn't", |its| {
+            its.made == OLD as u64 && its.changed > SET as u64 && its.attributes == 2
+        });
+        // Now the first one changes it again, and that is later still.
+        steps.sets(
+            SECOND_FILE,
+            BASICS,
+            (bytes_of(&says(0, OLD, 1)), GOOD),
+            "read-only",
+        );
+        steps.sets(
+            FIRST_FILE,
+            BASICS,
+            (bytes_of(&says(0, -2, 0)), GOOD),
+            "let go",
+        );
+        steps.writes(FIRST_FILE, b"new", None, "once more");
+        steps.is_known(FIRST_FILE, "it's now", |its| {
+            its.changed > SET as u64 && its.attributes == 1
+        });
+        steps.are_as_wanted(1 << 20)
     })
 }
 /// Whoever empties a file as it's opened writes to it, also with a handle that only reads. So everybody else who has it open has to share that.
