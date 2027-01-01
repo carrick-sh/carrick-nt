@@ -668,6 +668,8 @@ carrick_wire::mistakes! {
     AnOperationLeavesAfterItsEvent => ["carrick-guest-nt going_on::model::a_cancel_beside_an_end" says "an operation is left in the list"];
     /// Whoever cancels all goes on for as long as another thread begins new ones.
     ACancelGoesOnToTheNewest => ["carrick-guest-nt going_on::model::a_cancel_of_all_comes_to_its_end" says "a cancel that never comes to its end"];
+    /// A program is told by its event that a read is over, and the record still says that it goes on.
+    AnEventComesWithoutItsStatus => ["carrick-nt reads_in_line_end_as_on_windows" says "isn't as on Windows"];
     /// A program sees that a read is done, and the count isn't there yet.
     TheStatusComesBeforeTheCount => ["carrick-guest-nt going_on::model::a_status_has_its_count" says "the count comes after its status"];
     /// A program ends, and what it had begun stays in the list.

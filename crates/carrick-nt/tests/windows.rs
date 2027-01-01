@@ -14,11 +14,11 @@ use carrick_conformance_nt::{
         MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE, NODE_AGAIN, NODE_CPUS, NODE_MORE, NODE_NAMES,
         NODE_PIPES, NODE_PRINTS, NODE_READS, NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE,
         ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_EDGES, PIPE_HANDLES, PIPE_OPERATIONS,
-        PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS,
-        SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS,
-        START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
-        TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START,
-        WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        PIPE_RULES, PIPES_AND_WORDS, READS_IN_LINE, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
+        SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS,
+        SMALL_ANSWERS, START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES,
+        THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT,
+        WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -2274,6 +2274,23 @@ fn with_packets_in_order(text: &str) -> String {
     }
     lines.concat()
 }
+/// **Who was faster doesn't count.** `pipe_operations` counts a thousand reads that end beside it, and doesn't wait for them. On Windows all were over by then, and here it may be fewer. So of that
+/// line only this is held: no fewer have the byte of their place than are over. It's no more than that, because three of them want a 0, which was there before. `reads_in_line` waits for the
+/// end, and looks at each read that is over.
+fn with_all_reads_over(ours: &str) -> String {
+    const ALL: &str = "1000, and have the byte of their place 1000\r\n";
+    let Some((before, line)) = ours.split_once("    so many reads are over ") else {
+        return ours.into();
+    };
+    let (line, behind) = line.split_once("\r\n").expect("a whole line");
+    let (over, right) = (line.split_once(", and have the byte of their place ")).expect("both");
+    let [over, right] = [over, right].map(|its| its.parse::<u32>().expect("a number"));
+    assert!(
+        over <= right && right <= 1000,
+        "more are over than have their byte: {line}"
+    );
+    format!("{before}    so many reads are over {ALL}{behind}")
+}
 fn operations_go_on_as_on_windows(letter: &'static str, exceptions: Exceptions) {
     alone(move || {
         let theirs = part_of("pipe_operations", &ABOUT_OPERATIONS, letter);
@@ -2283,7 +2300,7 @@ fn operations_go_on_as_on_windows(letter: &'static str, exceptions: Exceptions) 
         let ours = String::from_utf8(its.stdout.bytes).expect("a text");
         let theirs = String::from_utf8(theirs).expect("a text");
         assert_eq!(
-            with_packets_in_order(&ours),
+            with_all_reads_over(&with_packets_in_order(&ours)),
             theirs,
             "it isn't as on Windows"
         );
@@ -2309,6 +2326,11 @@ fn a_read_goes_on_as_on_windows() {
             ],
         ],
     )
+}
+/// A thousand reads, and all of them are over once the last one is told.
+#[test]
+fn reads_in_line_end_as_on_windows() {
+    as_recorded(&READS_IN_LINE, How::Exited)
 }
 /// A write here is over at once as long as the pipe has room, and it has more than somebody asked for. Then nobody can cancel it. That's the one reason for each difference.
 #[test]
