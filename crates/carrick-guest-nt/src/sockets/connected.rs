@@ -265,7 +265,11 @@ where
         There::Nothing => Left::Nothing,
     };
     // A break is said before any byte that came before it. It never goes away, so what this says still holds below.
-    let hears = reads(&shows, left(shows.bytes))?;
+    let hears = if wrong!(ABreakIsReadLater) {
+        Reads::Bytes
+    } else {
+        reads(&shows, left(shows.bytes))?
+    };
     let count = if to.is_empty() {
         match hears {
             Reads::Bytes | Reads::TheEnd => Ok(0),

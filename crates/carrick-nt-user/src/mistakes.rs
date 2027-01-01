@@ -380,8 +380,8 @@ carrick_wire::mistakes! {
     AClosedPortStaysTaken => ["carrick-nt-user bytes::ends::sockets_end_as_on_windows" says "its own port, without a wish: bound 10048"];
     /// A connect is cancelled, and the socket has lost its address, so it can't connect again.
     ACancelledConnectTakesTheAddress => ["carrick-nt-user bytes::ends::sockets_end_as_on_windows" says "the same socket once more, and nobody listens: 0 error 10022"];
-    /// A program sends to one that has closed, and then reads. It hears of the end, as if it had sent nothing.
-    ABrokenEndIsOnlyTheEnd => ["carrick-nt how_a_connection_ends" says "and a read"];
+    /// A program sends to one that has closed, and our rules say that it can go on. The core says that it can't.
+    ABrokenEndIsOnlyTheEnd => ["carrick-nt how_a_connection_ends" says "nothing can be sent, and nobody says why"];
     /// The other side breaks off, and what it had sent can still be read.
     ABreakLeavesTheBytes => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "5 bytes come, and nobody reads"];
     /// The other side has closed, and every send there goes well.
