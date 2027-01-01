@@ -22,6 +22,10 @@
 //! It says what it saw and never whether that is right. Each part begins with a case whose answer is known. No line has a path, a time or a number of a process, and none depends on where
 //! Windows happens to put something.
 //!
+//! **It asks again when the answer is an error.** A scanner or an indexer may open a file that has just been written, and then it's that one who says no and not what the question is about. So an answer without an
+//! error counts at once, and an error only if it's still there after a while: 2 seconds where nobody is to have the file, and 300 ms where somebody of ours has it. Each file is also left alone until
+//! nobody has it any more, before anything is asked about it. If a try that fails has changed something, nobody asks that again, or the whole question begins anew with new files.
+//!
 //! It works in a new folder of its own below the one for temporary files, and takes all that it made and the folder away again by their names, also if something goes wrong.
 
 #![no_std]
@@ -45,11 +49,12 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::Storage::FileSystem::{
     CreateDirectoryW, CreateFileW, CreateHardLinkW, DeleteFileW, FileDispositionInfoEx,
-    GetFileAttributesW, GetTempPathW, MoveFileExW, ReadFile, RemoveDirectoryW, SetEndOfFile,
-    SetFileInformationByHandle, WriteFile, CREATE_ALWAYS, CREATE_NEW, DELETE, FILE_APPEND_DATA,
-    FILE_ATTRIBUTE_NORMAL, FILE_EXECUTE, FILE_FLAG_DELETE_ON_CLOSE, FILE_SHARE_DELETE,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_WRITE_ATTRIBUTES, INVALID_FILE_ATTRIBUTES,
-    MOVEFILE_REPLACE_EXISTING, OPEN_EXISTING,
+    GetFileAttributesExW, GetFileAttributesW, GetFileExInfoStandard, GetTempPathW, MoveFileExW,
+    ReadFile, RemoveDirectoryW, SetEndOfFile, SetFileInformationByHandle, WriteFile, CREATE_ALWAYS,
+    CREATE_NEW, DELETE, FILE_APPEND_DATA, FILE_ATTRIBUTE_NORMAL, FILE_EXECUTE,
+    FILE_FLAG_DELETE_ON_CLOSE, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    FILE_WRITE_ATTRIBUTES, INVALID_FILE_ATTRIBUTES, MOVEFILE_REPLACE_EXISTING, OPEN_EXISTING,
+    WIN32_FILE_ATTRIBUTE_DATA,
 };
 use windows_sys::Win32::System::Console::{
     GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
@@ -239,7 +244,7 @@ unsafe fn cleans() -> bool {
             is_clean
         });
     SetCurrentDirectoryW((*(&raw const ABOVE)).at());
-    RemoveDirectoryW(ours.at()) != 0 && is_empty
+    soon(|| RemoveDirectoryW(ours.at()) != 0) && is_empty
 }
 /// Takes away every file that is ours, by its name, from the folder in which we are and those below. What is in use stays, and then it says no.
 unsafe fn clears(all: bool) -> bool {
@@ -264,15 +269,68 @@ unsafe fn clears(all: bool) -> bool {
     }
     is_clean
 }
-/// A program that has just ended may have its file for a moment longer, so this asks until it's true, for two seconds at most.
-unsafe fn soon(mut is_so: impl FnMut() -> bool) -> bool {
-    for _ in 0..200 {
+/// So long it asks again where nobody is to have the file, in milliseconds.
+const NOBODY_HAS_IT: u64 = 2_000;
+/// And so long where somebody of ours has it, or where an error may well be the answer. There are many of those, and each takes all of this time.
+const SOMEBODY_HAS_IT: u64 = 300;
+/// Asks until it's true, for so many milliseconds. The last try is never before that.
+unsafe fn within(time: u64, mut is_so: impl FnMut() -> bool) -> bool {
+    let end = GetTickCount64() + time;
+    loop {
+        // Before the question, or one that takes long would be the last one too early.
+        let is_over = GetTickCount64() >= end;
         if is_so() {
             return true;
         }
+        if is_over {
+            return false;
+        }
         Sleep(10)
     }
-    false
+}
+/// A program that has just ended may have its file for a moment longer, and so may a stranger.
+unsafe fn soon(is_so: impl FnMut() -> bool) -> bool {
+    within(NOBODY_HAS_IT, is_so)
+}
+/// An answer, and whether it can be a stranger's.
+trait Answer: Copy {
+    /// No error is in it. A stranger only ever says no, so this one counts at once.
+    fn is_good(self) -> bool;
+}
+/// An error of Windows, or 0.
+impl Answer for u32 {
+    fn is_good(self) -> bool {
+        self == 0
+    }
+}
+/// The one rule for every question to which a stranger could say no. Only for questions that change nothing if they fail, or that begin anew each time.
+unsafe fn asks_again<T: Answer>(time: u64, mut asks: impl FnMut() -> T) -> T {
+    let mut its = asks();
+    if !its.is_good() {
+        within(time, || {
+            its = asks();
+            its.is_good()
+        });
+    }
+    its
+}
+/// Something without which nothing can be asked, and a stranger may be in its way for a moment.
+unsafe fn gets<T>(what: &str, mut asks: impl FnMut() -> Result<T, u32>) -> T {
+    let mut its = asks();
+    if its.is_err() {
+        soon(|| {
+            its = asks();
+            its.is_ok()
+        });
+    }
+    match its {
+        Ok(its) => its,
+        Err(error) => {
+            SetLastError(error);
+            needs(what, false);
+            ExitProcess(NO_RECORDING)
+        }
+    }
 }
 /// Nothing of the last question is left.
 unsafe fn begins_new() {
@@ -305,14 +363,13 @@ unsafe fn opens(name: &str, rights: u32, shares: u32, how: u32, flags: u32) -> R
 }
 /// Somebody has it open.
 unsafe fn holds(name: &str, rights: u32, shares: u32) -> File {
-    match opens(name, rights, shares, OPEN_EXISTING, 0) {
-        Ok(its) => its,
-        Err(error) => {
-            SetLastError(error);
-            needs("a handle", false);
-            ExitProcess(NO_RECORDING)
-        }
-    }
+    gets("a handle", || opens(name, rights, shares, OPEN_EXISTING, 0))
+}
+/// Waits until nobody at all has this file open. It shares nothing, so it can't open it before. And it doesn't write, which could call a scanner once more.
+unsafe fn is_left_alone(name: &str) {
+    gets("a file that nobody else has", || {
+        opens(name, GENERIC_READ | DELETE, 0, OPEN_EXISTING, 0)
+    });
 }
 /// The error of a call that says whether it went well, or 0.
 unsafe fn why(said: i32) -> u32 {
@@ -332,38 +389,30 @@ unsafe fn mine() -> &'static [u8] {
     if *len == 0 {
         let mut path = Wide::EMPTY;
         GetModuleFileNameW(null_mut(), path.units.as_mut_ptr(), 599);
-        let file = CreateFileW(
-            path.at(),
-            GENERIC_READ,
-            ALL,
-            null(),
-            OPEN_EXISTING,
-            0,
-            null_mut(),
-        );
-        needs("this program's own file", file != INVALID_HANDLE_VALUE);
-        let file = File(file);
+        let file = gets("this program's own file", || {
+            let (rights, how) = (GENERIC_READ, OPEN_EXISTING);
+            let its = CreateFileW(path.at(), rights, ALL, null(), how, 0, null_mut());
+            if its == INVALID_HANDLE_VALUE {
+                Err(GetLastError())
+            } else {
+                Ok(File(its))
+            }
+        });
         ReadFile(file.0, room, 131_072, len, null_mut());
         needs("all of it", *len != 0 && *len < 131_072);
     }
     core::slice::from_raw_parts(room, *len as usize)
 }
+/// A new file with these bytes. Whoever looks at it just because it's new has let go of it when this is back.
 unsafe fn writes(name: &str, bytes: &[u8]) {
-    let name = Wide::of(name);
-    let its = CreateFileW(
-        name.at(),
-        GENERIC_WRITE,
-        ALL,
-        null(),
-        CREATE_NEW,
-        FILE_ATTRIBUTE_NORMAL,
-        null_mut(),
-    );
-    needs("a new file", its != INVALID_HANDLE_VALUE);
-    let its = File(its);
+    let its = gets("a new file", || {
+        opens(name, GENERIC_WRITE, ALL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL)
+    });
     let (mut count, len) = (0, bytes.len() as u32);
     WriteFile(its.0, bytes.as_ptr(), len, &mut count, null_mut());
-    needs("a file with its bytes", count == len)
+    needs("a file with its bytes", count == len);
+    drop(its);
+    is_left_alone(name)
 }
 /// The file in work. It's too long for a frame.
 static mut ROOM: Room = [0; LONG];
@@ -501,18 +550,65 @@ impl Display for End {
         }
     }
 }
-unsafe fn end_of(asks: &Asks<'_>) -> End {
+/// A program that Windows ends because something in it went wrong, such as a library that can't be opened, ends with a number this high.
+const WENT_WRONG: u32 = 0xc000_0000;
+impl Answer for End {
+    fn is_good(self) -> bool {
+        match self {
+            End::No(_) => false,
+            End::With(code) if code & 0xffff_0000 == LOADED => code == LOADED,
+            End::With(code) => code < WENT_WRONG,
+            // It has had half a minute.
+            End::Never => true,
+        }
+    }
+}
+/// For two questions in one: both have to be good.
+impl Answer for (End, End) {
+    fn is_good(self) -> bool {
+        self.0.is_good() && self.1.is_good()
+    }
+}
+/// What has become of it, and something that is only said.
+impl Answer for (End, bool) {
+    fn is_good(self) -> bool {
+        self.0.is_good()
+    }
+}
+impl Answer for (End, [bool; 2]) {
+    fn is_good(self) -> bool {
+        self.0.is_good()
+    }
+}
+/// The error of a start that has to fail, and the four fields.
+impl Answer for (u32, [usize; 4]) {
+    fn is_good(self) -> bool {
+        self.0.is_good()
+    }
+}
+/// One try.
+unsafe fn end_once(asks: &Asks<'_>) -> End {
     match starts(asks) {
         Ok(child) => child.ends(),
         Err(error) => End::No(error),
     }
 }
-/// Starts a file by its name, and nothing else is said.
-unsafe fn end(name: &str) -> End {
-    end_of(&Asks {
+unsafe fn end_of(asks: &Asks<'_>) -> End {
+    asks_again(SOMEBODY_HAS_IT, || end_once(asks))
+}
+const fn by_name(name: &str) -> Asks<'_> {
+    Asks {
         name: Some(name),
         ..PLAINLY
-    })
+    }
+}
+/// Starts a file by its name, and nothing else is said.
+unsafe fn end(name: &str) -> End {
+    end_of(&by_name(name))
+}
+/// The same for a file that nobody is to have.
+unsafe fn end_of_free(name: &str) -> End {
+    asks_again(NOBODY_HAS_IT, || end_once(&by_name(name)))
 }
 
 /// A library is loaded by one more copy, because nobody knows what Windows does as it reads such a file. That one ends with this and the error.
@@ -529,13 +625,17 @@ impl Display for Load {
         }
     }
 }
-/// `one.exe` and maybe `two.dll` behind it, as libraries: 0, or the error of the last one.
-unsafe fn load(two: bool) -> Load {
-    Load(end_of(&Asks {
+/// `one.exe` and maybe `two.dll` behind it, as libraries: 0, or the error of the last one. One try.
+unsafe fn load_once(two: bool) -> End {
+    end_once(&Asks {
         name: Some(ME),
         line: Some(if two { "me.exe B" } else { "me.exe L" }),
         ..PLAINLY
-    }))
+    })
+}
+/// `one.exe` as a library.
+unsafe fn load() -> Load {
+    Load(asks_again(SOMEBODY_HAS_IT, || load_once(false)))
 }
 /// What that copy does.
 unsafe fn loads(two: bool) -> ! {
@@ -579,6 +679,11 @@ struct Waits {
 }
 impl Waits {
     unsafe fn starts(name: &str, line: &str) -> Waits {
+        gets("a program that waits and says that it's there", || {
+            Waits::starts_once(name, line)
+        })
+    }
+    unsafe fn starts_once(name: &str, line: &str) -> Result<Waits, u32> {
         let two = Two {
             go: event(),
             there: event(),
@@ -588,20 +693,14 @@ impl Waits {
             line: Some(line),
             two: Some((two.go.0, two.there.0)),
             ..PLAINLY
-        });
-        let child = match child {
-            Ok(child) => child,
-            Err(error) => {
-                SetLastError(error);
-                needs("a program that waits", false);
-                ExitProcess(NO_RECORDING)
-            }
-        };
+        })?;
         // Whichever comes first: it says that it's there, or it has ended.
         let either = [two.there.0, child.process.0];
-        let first = WaitForMultipleObjects(2, either.as_ptr(), 0, TOO_LONG);
-        needs("a program that says that it's there", first == 0);
-        Waits { child, two }
+        match WaitForMultipleObjects(2, either.as_ptr(), 0, TOO_LONG) {
+            0 => Ok(Waits { child, two }),
+            1 => Err(child.code()),
+            _ => Err(STILL_THERE),
+        }
     }
 }
 /// What such a copy has while it waits.
@@ -637,8 +736,8 @@ unsafe fn sharing() {
     fresh();
     say!(
         "nobody has the file open: {}, as a library {}",
-        end(ONE),
-        load(false)
+        end_of_free(ONE),
+        Load(asks_again(NOBODY_HAS_IT, || load_once(false)))
     );
     for (rights, shares, what) in [
         (GENERIC_WRITE, ALL, "writes and shares all"),
@@ -659,13 +758,9 @@ unsafe fn sharing() {
     ] {
         fresh();
         let its = holds(ONE, rights, shares);
-        say!(
-            "somebody {what}: {}, as a library {}",
-            end(ONE),
-            load(false)
-        );
+        say!("somebody {what}: {}, as a library {}", end(ONE), load());
         drop(its);
-        say!("  and when that one has gone: {}", end(ONE))
+        say!("  and when that one has gone: {}", end_of_free(ONE))
     }
     fresh();
     let view = {
@@ -680,14 +775,14 @@ unsafe fn sharing() {
     say!(
         "somebody has it in memory to write, and no handle any more: {}, as a library {}",
         end(ONE),
-        load(false)
+        load()
     );
     UnmapViewOfFile(view);
     say!("two mistakes, and somebody writes to the file");
     begins_new();
     writes(ONE, A_TEXT);
     let its = holds(ONE, GENERIC_WRITE, ALL);
-    say!("  it's a text: {}, as a library {}", end(ONE), load(false));
+    say!("  it's a text: {}, as a library {}", end(ONE), load());
     drop(its);
     fresh();
     let its = holds(ONE, GENERIC_WRITE, ALL);
@@ -791,16 +886,13 @@ unsafe fn is_in(state: State) -> Has {
             _its: Waits::starts(ME, "me.exe F"),
         },
         State::NotBegun => {
-            let its = starts(&Asks {
-                name: Some(ONE),
-                flags: CREATE_SUSPENDED,
-                ..PLAINLY
+            let its = gets("a program that hasn't begun", || {
+                starts(&Asks {
+                    flags: CREATE_SUSPENDED,
+                    ..by_name(ONE)
+                })
             });
-            needs("a program that hasn't begun", its.is_ok());
-            match its {
-                Ok(its) => Has::Not { _begun: its },
-                Err(_) => Has::Nobody,
-            }
+            Has::Not { _begun: its }
         }
         State::Over => {
             let its = Waits::starts(ONE, "one.exe w");
@@ -810,20 +902,54 @@ unsafe fn is_in(state: State) -> Has {
         }
     }
 }
-/// The errors, one for each state. After an end or a free it asks until the answer is 0, for two seconds: nobody has said that the file is free at the same moment.
+/// How long each of the two files is, if it's there.
+unsafe fn lengths() -> [Option<u64>; 2] {
+    let length = |name| {
+        let mut its: WIN32_FILE_ATTRIBUTE_DATA = zeroed();
+        let name = Wide::of(name);
+        let is_there = GetFileAttributesExW(
+            name.at(),
+            GetFileExInfoStandard,
+            (&raw mut its).cast::<c_void>(),
+        );
+        (is_there != 0).then(|| u64::from(its.nFileSizeHigh) << 32 | u64::from(its.nFileSizeLow))
+    };
+    [length(ONE), length(TWO)]
+}
+/// The errors, one for each state.
 unsafe fn asks_all(what: &str, asks: unsafe fn() -> u32) {
+    asks_all_after(what, || 0, asks)
+}
+/// Something comes before the question: 1000 more says that this already failed. Once it's done, nobody does it again.
+///
+/// An error is asked again only as long as both files are as they were. So a try that did half of it is the last one.
+unsafe fn asks_all_after(what: &str, before: unsafe fn() -> u32, asks: unsafe fn() -> u32) {
     let mut said = [0; STATES.len()];
     for (said, state) in said.iter_mut().zip(STATES) {
         let has = is_in(state);
-        *said = asks();
-        if matches!(state, State::Over | State::Freed) {
-            soon(|| {
-                if *said != 0 {
-                    *said = asks()
-                }
-                *said == 0
-            });
-        }
+        let time = match state {
+            // Nobody has said that the file is free at the same moment as its program ends or frees it.
+            State::Nobody | State::Over | State::Freed => NOBODY_HAS_IT,
+            State::Runs | State::NotBegun | State::Loaded => SOMEBODY_HAS_IT,
+        };
+        let once = |asks: unsafe fn() -> u32| {
+            let were = lengths();
+            let mut error = asks();
+            if error != 0 {
+                within(time, || {
+                    if lengths() != were {
+                        return true;
+                    }
+                    error = asks();
+                    error == 0
+                });
+            }
+            error
+        };
+        *said = match once(before) {
+            0 => once(asks),
+            error => 1000 + error,
+        };
         drop(has)
     }
     let [nobody, runs, not_begun, over, loaded, freed] = said;
@@ -861,16 +987,6 @@ unsafe fn second_name() -> u32 {
     let (from, to) = (Wide::of(ONE), Wide::of(TWO));
     why(CreateHardLinkW(to.at(), from.at(), null()))
 }
-/// 1000 more says that the first step already failed.
-unsafe fn with_second_name(then: unsafe fn() -> u32) -> u32 {
-    if GetFileAttributesW(Wide::of(TWO).at()) == INVALID_FILE_ATTRIBUTES {
-        let error = second_name();
-        if error != 0 {
-            return 1000 + error;
-        }
-    }
-    then()
-}
 unsafe fn running() {
     say!("each time the error if: nobody has started it, it runs, it hasn't begun, it has ended and somebody has its handle, it's loaded as a library, it was loaded and freed");
     asks_all("open it to read and share all", || tries(GENERIC_READ, ALL));
@@ -905,17 +1021,20 @@ unsafe fn running() {
     asks_all("delete it by a handle", || deletes_with(1));
     asks_all("and as POSIX does", || deletes_with(3));
     asks_all("give it another name", || renames(ONE, TWO));
-    asks_all("put another file in its place", || {
-        if GetFileAttributesW(Wide::of(TWO).at()) == INVALID_FILE_ATTRIBUTES {
-            makes(TWO, Does::Ends(0x12))
-        }
+    let another = || {
+        makes(TWO, Does::Ends(0x12));
+        0
+    };
+    asks_all_after("put another file in its place", another, || {
         renames(TWO, ONE)
     });
     asks_all("give it a second name", || second_name());
-    asks_all("and then delete the second one", || {
-        with_second_name(|| deletes(TWO))
-    });
-    asks_all("or the first one", || with_second_name(|| deletes(ONE)));
+    asks_all_after(
+        "and then delete the second one",
+        || second_name(),
+        || deletes(TWO),
+    );
+    asks_all_after("or the first one", || second_name(), || deletes(ONE));
     asks_all("start it once more", || {
         // As a library it is no program.
         starts(&Asks {
@@ -929,7 +1048,10 @@ unsafe fn running() {
     begins_new();
     copies(ONE);
     let first = Waits::starts(ONE, "one.exe w");
-    say!("it runs and gets another name: {}", renames(ONE, TWO));
+    say!(
+        "it runs and gets another name: {}",
+        asks_again(SOMEBODY_HAS_IT, || renames(ONE, TWO))
+    );
     makes(ONE, Does::Ends(0x12));
     say!("  a new file has its old name: {}", end(ONE));
     say!(
@@ -946,25 +1068,27 @@ unsafe fn running() {
 
 // ---- b: what the call gives, and when libraries are looked for ----
 
-/// Starts `one.exe`, which hasn't begun when the call is back, changes something, and lets it go on.
-unsafe fn between(what: &str, changes: unsafe fn()) {
-    match starts(&Asks {
-        name: Some(ONE),
-        flags: CREATE_SUSPENDED,
-        ..PLAINLY
-    }) {
-        Ok(child) => {
-            let handles = !child.process.0.is_null() && !child.thread.0.is_null();
-            let code = child.code();
-            let is_there = code == STILL_THERE;
-            changes();
-            child.goes_on();
-            say!(
-                "{what}: both handles {handles}, it is there {is_there}; then {}",
-                child.ends()
-            )
+/// Makes the files, starts `one.exe`, which hasn't begun when the call is back, changes something, and lets it go on. If that goes wrong, all of it begins anew for a while.
+unsafe fn between(what: &str, puts: unsafe fn(), changes: unsafe fn()) {
+    let (its, [handles, is_there]) = asks_again(SOMEBODY_HAS_IT, || {
+        puts();
+        match starts(&Asks {
+            flags: CREATE_SUSPENDED,
+            ..by_name(ONE)
+        }) {
+            Ok(child) => {
+                let handles = !child.process.0.is_null() && !child.thread.0.is_null();
+                let is_there = child.code() == STILL_THERE;
+                changes();
+                child.goes_on();
+                (child.ends(), [handles, is_there])
+            }
+            Err(error) => (End::No(error), [false; 2]),
         }
-        Err(error) => say!("{what}: error {error}"),
+    });
+    match its {
+        End::No(_) => say!("{what}: {its}"),
+        _ => say!("{what}: both handles {handles}, it is there {is_there}; then {its}"),
     }
 }
 unsafe fn with_library(does: Option<Does>) {
@@ -974,49 +1098,76 @@ unsafe fn with_library(does: Option<Does>) {
         makes(FOUND, does)
     }
 }
+unsafe fn no_library_any_more() {
+    needs("no library", soon(|| goes(FOUND)))
+}
 unsafe fn when_back() {
-    begins_new();
-    makes(ONE, Does::Ends(0x11));
     between(
         "a program without a library, not begun when the call is back",
+        || {
+            begins_new();
+            makes(ONE, Does::Ends(0x11))
+        },
         || {},
     );
-    with_library(Some(Does::Says(0x21)));
-    between("one with a library", || {});
-    with_library(None);
-    between("its library isn't there", || {});
-    with_library(None);
-    between("its library comes after the call", || {
-        makes(FOUND, Does::Says(0x21))
+    let with_one = || with_library(Some(Does::Says(0x21)));
+    between("one with a library", with_one, || {});
+    between("its library isn't there", || with_library(None), || {});
+    between(
+        "its library comes after the call",
+        || with_library(None),
+        || makes(FOUND, Does::Says(0x21)),
+    );
+    between("its library goes after the call", with_one, || {
+        no_library_any_more()
     });
-    with_library(Some(Does::Says(0x21)));
-    between("its library goes after the call", || {
-        needs("no library", deletes(FOUND) == 0)
-    });
-    with_library(Some(Does::Says(0x21)));
-    between("another library is in its place after the call", || {
-        needs("no library", deletes(FOUND) == 0);
-        makes(FOUND, Does::Says(0x22))
-    });
-    begins_new();
-    makes(ONE, Does::AsksForNothing);
-    makes(FOUND, Does::Says(0x21));
-    between("its library hasn't got the function", || {});
-    with_library(None);
-    writes(FOUND, A_TEXT);
-    between("its library is a text", || {});
-    with_library(None);
-    writes(FOUND, b"");
-    between("its library is empty", || {});
-    with_library(None);
-    made(
-        FOUND,
-        Made {
-            cpu: 0xaa64,
-            ..Made::new(Does::Says(0x21))
+    between(
+        "another library is in its place after the call",
+        with_one,
+        || {
+            no_library_any_more();
+            makes(FOUND, Does::Says(0x22))
         },
     );
-    between("its library is for another CPU", || {});
+    between(
+        "its library hasn't got the function",
+        || {
+            begins_new();
+            makes(ONE, Does::AsksForNothing);
+            makes(FOUND, Does::Says(0x21))
+        },
+        || {},
+    );
+    between(
+        "its library is a text",
+        || {
+            with_library(None);
+            writes(FOUND, A_TEXT)
+        },
+        || {},
+    );
+    between(
+        "its library is empty",
+        || {
+            with_library(None);
+            writes(FOUND, b"")
+        },
+        || {},
+    );
+    between(
+        "its library is for another CPU",
+        || {
+            with_library(None);
+            made(
+                FOUND,
+                Made {
+                    cpu: 0xaa64,
+                    ..Made::new(Does::Says(0x21))
+                },
+            )
+        },
+        || {},
+    );
     say!("what is in the four fields after a start that fails, if they were 5 before");
     for (bytes, what) in [(None, "no file"), (Some(A_TEXT), "a text")] {
         begins_new();
@@ -1026,36 +1177,37 @@ unsafe fn when_back() {
         let name = Wide::of(ONE);
         let mut how: STARTUPINFOW = zeroed();
         how.cb = size_of::<STARTUPINFOW>() as u32;
-        let five = null_mut::<c_void>().wrapping_byte_add(5);
-        let mut its = PROCESS_INFORMATION {
-            hProcess: five,
-            hThread: five,
-            dwProcessId: 5,
-            dwThreadId: 5,
-        };
-        SetLastError(BEFORE);
-        let (none, no_line) = (null(), null_mut());
-        let started = CreateProcessW(
-            name.at(),
-            no_line,
-            null(),
-            null(),
-            0,
-            0,
-            null(),
-            none,
-            &how,
-            &mut its,
-        );
-        let error = GetLastError();
-        needs("a start that fails", started == 0);
-        say!(
-            "  {what}: error {error}, {} {} {} {}",
-            its.hProcess as usize,
-            its.hThread as usize,
-            its.dwProcessId,
-            its.dwThreadId
-        )
+        let (error, [process, thread, its_id, threads_id]) = asks_again(SOMEBODY_HAS_IT, || {
+            let five = null_mut::<c_void>().wrapping_byte_add(5);
+            let mut its = PROCESS_INFORMATION {
+                hProcess: five,
+                hThread: five,
+                dwProcessId: 5,
+                dwThreadId: 5,
+            };
+            SetLastError(BEFORE);
+            let (none, no_line) = (null(), null_mut());
+            let started = CreateProcessW(
+                name.at(),
+                no_line,
+                null(),
+                null(),
+                0,
+                0,
+                null(),
+                none,
+                &how,
+                &mut its,
+            );
+            let error = GetLastError();
+            needs("a start that fails", started == 0);
+            let ids = [its.dwProcessId as usize, its.dwThreadId as usize];
+            (
+                error,
+                [its.hProcess as usize, its.hThread as usize, ids[0], ids[1]],
+            )
+        });
+        say!("  {what}: error {error}, {process} {thread} {its_id} {threads_id}")
     }
 }
 
@@ -1117,6 +1269,12 @@ unsafe fn one_after_the_other(
         }
     }
     for _ in 0..=PLACES.len() {
+        // If a stranger had one of them, the next one could be found instead, and that looks like a good answer.
+        for place in 0..PLACES.len() {
+            if there[place] {
+                is_left_alone(text(&path(place)))
+            }
+        }
         let its = asks();
         say!("    {}", Found(its));
         let End::With(code) = its else { break };
@@ -1242,16 +1400,22 @@ unsafe fn names() {
             }
             before = files
         }
-        match starts(&Asks {
-            line: Some(line),
-            ..PLAINLY
-        }) {
-            Ok(child) => say!(
-                "    [{line}]: {}, the line is as it was {}",
-                child.ends(),
-                child.same_line
-            ),
-            Err(error) => say!("    [{line}]: error {error}"),
+        let (its, same_line) = asks_again(SOMEBODY_HAS_IT, || {
+            // Or the other one could be taken for it.
+            for (name, _) in files {
+                is_left_alone(name)
+            }
+            match starts(&Asks {
+                line: Some(line),
+                ..PLAINLY
+            }) {
+                Ok(child) => (child.ends(), child.same_line),
+                Err(error) => (End::No(error), true),
+            }
+        });
+        match its {
+            End::No(_) => say!("    [{line}]: {its}"),
+            _ => say!("    [{line}]: {its}, the line is as it was {same_line}"),
         }
     }
     begins_new();
@@ -1314,9 +1478,12 @@ unsafe fn names() {
         say!("`found.exe` is there in the PATH, and in the folder in which the one that starts it is there is");
         makes("..\\path\\found.exe", Does::Ends(0x11));
         say!("  nothing: {}", ask());
-        needs("a folder", CreateDirectoryW(w!("found.exe"), null()) != 0);
+        needs(
+            "a folder",
+            soon(|| CreateDirectoryW(w!("found.exe"), null()) != 0),
+        );
         say!("  a folder of that name: {}", ask());
-        needs("no folder", RemoveDirectoryW(w!("found.exe")) != 0);
+        needs("no folder", soon(|| RemoveDirectoryW(w!("found.exe")) != 0));
         writes("found.exe", A_TEXT);
         say!("  a text of that name: {}", ask())
     });
@@ -1336,15 +1503,26 @@ unsafe fn without_both() -> ! {
 ///
 /// **Each time the files are new ones.** Whoever starts the same file again shares its memory with the last one, so Windows may still know the place that it has chosen for it. Then all of them would be one choice.
 const SO_OFTEN: u32 = 20;
-unsafe fn until(wants: u32, asks: impl Fn() -> End) -> End {
-    let mut its = asks();
+///
+/// An error is the answer only if there was never anything else, and then the last one is asked again for a while, as everywhere.
+unsafe fn until(wants: u32, puts: impl Fn(), asks: impl Fn() -> End) -> End {
+    let mut saw = None;
     for _ in 1..SO_OFTEN {
+        puts();
+        let its = asks();
         if its == End::With(wants) {
-            break;
+            return its;
         }
-        its = asks()
+        if its.is_good() {
+            saw = Some(its)
+        }
     }
-    its
+    puts();
+    let last = asks_again(SOMEBODY_HAS_IT, asks);
+    if last.is_good() {
+        return last;
+    }
+    saw.unwrap_or(last)
 }
 /// What has become of a program that looks where it is, and with what the one question was answered that somebody had.
 struct Lies(End, &'static str);
@@ -1356,21 +1534,23 @@ impl Display for Lies {
         }
     }
 }
-unsafe fn end_of_new(its: Made) -> End {
-    begins_new();
-    made(ONE, its);
-    end(ONE)
+unsafe fn until_new(wants: u32, its: Made) -> End {
+    let puts = || {
+        begins_new();
+        made(ONE, its)
+    };
+    until(wants, puts, || end_once(&by_name(ONE)))
 }
 /// It may be moved. So the question is whether it ever is.
 unsafe fn is_moved(its: Made) -> Lies {
-    match until(MOVED, || end_of_new(its)) {
+    match until_new(MOVED, its) {
         its @ End::With(MOVED) => Lies(its, "it is moved"),
         its => Lies(its, "it never is"),
     }
 }
 /// It can't or may not be moved. So the question is whether it ever lies where it wants to.
 unsafe fn is_there(its: Made) -> Lies {
-    match until(AT_ITS_PLACE, || end_of_new(its)) {
+    match until_new(AT_ITS_PLACE, its) {
         its @ End::With(AT_ITS_PLACE) => Lies(its, "it lies where it wants to"),
         its => Lies(its, "it never lies where it wants to"),
     }
@@ -1426,11 +1606,14 @@ unsafe fn heads() {
     };
     say!(
         "  it can't be moved, and the place is free: {}",
-        Load(until(LOADED, || {
-            begins_new();
-            made(ONE, SAYS_FIXED);
-            load(false).0
-        }))
+        Load(until(
+            LOADED,
+            || {
+                begins_new();
+                made(ONE, SAYS_FIXED)
+            },
+            || load_once(false)
+        ))
     );
     say!(
         "  two of them want the same place: {}",
@@ -1489,7 +1672,7 @@ unsafe fn heads() {
         let program = end(ONE);
         begins_new();
         made(ONE, Made { cpu, ..SAYS });
-        say!("  {its}: {program}, as a library {}", load(false))
+        say!("  {its}: {program}, as a library {}", load())
     }
     begins_new();
     let room = &mut *(&raw mut ROOM);
@@ -1498,7 +1681,7 @@ unsafe fn heads() {
     say!(
         "  a whole file of 32 bits for x86: {}, as a library {}",
         end(ONE),
-        load(false)
+        load()
     )
 }
 
@@ -1508,7 +1691,7 @@ unsafe fn second_of_two(first: Made, second: Made) -> Load {
         begins_new();
         made(ONE, first);
         made("two.dll", second);
-        load(true)
+        Load(asks_again(SOMEBODY_HAS_IT, || load_once(true)))
     };
     let mut its = asks();
     for _ in 1..SO_OFTEN {
@@ -1523,23 +1706,27 @@ unsafe fn second_of_two(first: Made, second: Made) -> Load {
 // ---- p: a part that all processes share ----
 
 /// Both are there before the first one takes a step. Each counts once and ends with how many were before it, and the first one has ended before the second one begins.
-unsafe fn pair(what: &str, names: [&str; 2]) {
-    let begins = |name| {
-        starts(&Asks {
-            name: Some(name),
-            flags: CREATE_SUSPENDED,
-            ..PLAINLY
-        })
-    };
-    let (first, second) = (begins(names[0]), begins(names[1]));
-    let goes_on = |its: &Result<Child, u32>| match its {
-        Ok(child) => {
-            child.goes_on();
-            child.ends()
-        }
-        Err(error) => End::No(*error),
-    };
-    let (one, two) = (goes_on(&first), goes_on(&second));
+///
+/// If one of them fails, both begin anew with new files, because the other one may have counted.
+unsafe fn pair(what: &str, names: [&str; 2], puts: impl Fn() -> Option<Waits>) {
+    let (one, two) = asks_again(SOMEBODY_HAS_IT, || {
+        let _has_it = puts();
+        let begins = |name| {
+            starts(&Asks {
+                flags: CREATE_SUSPENDED,
+                ..by_name(name)
+            })
+        };
+        let (first, second) = (begins(names[0]), begins(names[1]));
+        let goes_on = |its: &Result<Child, u32>| match its {
+            Ok(child) => {
+                child.goes_on();
+                child.ends()
+            }
+            Err(error) => End::No(*error),
+        };
+        (goes_on(&first), goes_on(&second))
+    });
     say!("  {what}: {one}, {two}")
 }
 unsafe fn shared() {
@@ -1549,40 +1736,44 @@ unsafe fn shared() {
         is_shared: true,
         ..OWN
     };
-    begins_new();
-    made(ONE, OWN);
-    pair("each has its own part", [ONE, ONE]);
-    begins_new();
-    made(ONE, SHARED);
-    pair("the part is shared", [ONE, ONE]);
-    begins_new();
-    made(ONE, SHARED);
-    made(TWO, SHARED);
-    pair("it's shared, and they are two files", [ONE, TWO]);
-    begins_new();
-    made(ONE, SHARED);
-    needs("a second name", second_name() == 0);
+    let only = |its| {
+        begins_new();
+        made(ONE, its);
+        None
+    };
+    pair("each has its own part", [ONE, ONE], || only(OWN));
+    pair("the part is shared", [ONE, ONE], || only(SHARED));
+    pair("it's shared, and they are two files", [ONE, TWO], || {
+        only(SHARED);
+        made(TWO, SHARED);
+        None
+    });
     pair(
         "it's shared, and they are two names of one file",
         [ONE, TWO],
+        || {
+            only(SHARED);
+            needs("a second name", soon(|| second_name() == 0));
+            None
+        },
     );
     for (is_shared, what) in [
         (false, "a library's own part"),
         (true, "a library's shared part"),
     ] {
-        begins_new();
-        makes(ONE, Does::Asks);
-        made(
-            FOUND,
-            Made {
-                is_shared,
-                ..Made::new(Does::SaysCount)
-            },
-        );
-        // A library comes only once its program takes a step, so somebody else has it meanwhile.
-        let has_it = Waits::starts(ME, "me.exe D");
-        pair(what, [ONE, ONE]);
-        drop(has_it)
+        pair(what, [ONE, ONE], || {
+            begins_new();
+            makes(ONE, Does::Asks);
+            made(
+                FOUND,
+                Made {
+                    is_shared,
+                    ..Made::new(Does::SaysCount)
+                },
+            );
+            // A library comes only once its program takes a step, so somebody else has it meanwhile.
+            Some(Waits::starts(ME, "me.exe D"))
+        })
     }
 }
 
