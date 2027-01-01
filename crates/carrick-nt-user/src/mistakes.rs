@@ -840,4 +840,16 @@ carrick_wire::mistakes! {
     ANameWithAFolderIsSearched => ["carrick-nt-user each_folder_has_its_turn" says "only in the folder of the one that starts it"];
     /// Something is open, its name goes, and it's refused to whoever wants it once more by its handle.
     AnOpenAgainAsksItsName => ["carrick-nt-user open_names::model::an_open_again_holds_a_name_that_goes" says "whoever has it open opens it again"];
+    /// A way through folders ends, and the last one of them is still held.
+    AWalkStaysWhereItEnds => ["carrick-nt-user open_names::model::a_way_to_nothing_holds_no_folder" says "table.names.0.is_empty()"];
+    /// Somebody only goes through a folder, and it counts as one with something open in it.
+    AWalkerCountsAsAnOpen => ["carrick-nt-user open_names::model::a_way_to_nothing_holds_no_folder" says "somebody only goes through it"];
+    /// On the way up each record goes, and nobody looks who still needs it.
+    WhoGoesUpLooksAtNothing => ["carrick-nt-user open_names::model::two_ways_up_take_each_record_once" says "the folder of a name has no record"];
+    /// Two open something in one folder. The second one finds that the folder counts already, and comes back while the first one is still on the way up.
+    AWayUpEndsWhereSomebodyWas => ["carrick-nt-user open_names::model::whoever_has_opened_holds_the_folder" says "its own file is open"];
+    /// Only the folder right above hears that something is open.
+    OnlyItsOwnFolderHears => ["carrick-nt-user open_names::model::whoever_has_opened_holds_the_folder" says "its own file is open"];
+    /// An open file moves into another folder, and still counts in the old one.
+    AMoveStaysInItsOldFolder => ["carrick-nt-user open_names::model::an_open_file_takes_its_count_along" says "a folder is held, and nothing in it is open"];
 }

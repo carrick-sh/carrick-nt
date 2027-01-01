@@ -22,6 +22,18 @@
 //!
 //! How many steps the table's hold and the tree's take together is measured once the kernel calls this.
 //!
+//! # What is open below a folder
+//!
+//! A folder gets no other name while anything below it is open, however deep. Nobody walks along its names to find that out. Each record says in which folder its name is ([`NameRecord`]'s `above`), and a
+//! folder's record counts how many of those right inside have something open. So there is a record for each folder between an open and the top.
+//!
+//! **Whoever goes along a path makes them** ([`Stands`]), one folder in each look, and holds the last one. That one holds all above it. Such a walker isn't an open: it stands in nobody's way, and a folder
+//! with walkers in it gets another name as if they weren't there. They go on in it wherever it is then.
+//!
+//! **A way up takes one short hold for each folder,** because nobody says how deep a folder can be. An open goes up to the top (`tells`) before its call comes back, and doesn't stop at a folder that
+//! counts already: whoever has counted there may still be on the way. An end goes up as long as nobody needs the record in which it has counted one less (`settles`). Each step sees only what is there
+//! then. So it doesn't matter who comes in between, and a way that was never finished is taken back by the same rule.
+//!
 //! In a tree that nobody can change no name can go. An open there has no name here, and only its claim counts.
 use crate::{
     Claim, Openers,
@@ -32,6 +44,7 @@ use crate::{
 };
 use carrick_nt_abi::{FileMarks, NtStatus};
 use carrick_wire::{check, wrong};
+use core::mem;
 
 #[cfg(test)]
 mod model;
@@ -80,6 +93,21 @@ pub struct NameRecord {
     is: Name,
     /// How many have it open, also those that only ask.
     opens: u32,
+    /// How many [stand](Stands) in it, if it's a folder's.
+    walkers: u32,
+    /// The record of the folder that it's in. `None` right below the top, and once the name has gone.
+    above: Option<TheName>,
+    /// How many records have this one above them.
+    inside: u32,
+    /// How many of those have something open, themselves or further down, and have [told](Told) it.
+    busy: u32,
+    told: Told,
+}
+/// Whether the folder above has counted this name among those with something open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Told {
+    No,
+    Yes,
 }
 /// What is known of an open.
 #[derive(Clone, Copy, Debug)]
@@ -118,6 +146,7 @@ pub trait Lists {
 }
 type Room<R, K, V> = <R as Records<K, V>>::Room;
 type Left<R, K, V> = <R as Records<K, V>>::Left;
+type NameLeft<L> = Left<<L as Lists>::Names, TheName, NameRecord>;
 /// Room for one more open, its name and its file. What isn't needed is given back after the hold.
 pub struct Rooms<L: Lists> {
     file: Option<Room<L::Files, TheFile, Openers>>,
@@ -138,11 +167,21 @@ impl<L: Lists> Rooms<L> {
         }
     }
 }
+/// Room for the record of one folder on a path.
+pub struct NameRoom<L: Lists>(Option<Room<L::Names, TheName, NameRecord>>);
+impl<L: Lists> NameRoom<L> {
+    /// It's used at most once.
+    pub fn of(room: Room<L::Names, TheName, NameRecord>) -> NameRoom<L> {
+        NameRoom(Some(room))
+    }
+}
 /// What an open leaves behind, for after the hold.
 struct Rest<L: Lists> {
     _open: Option<Left<L::Opens, OpenNr, OpenRecord>>,
-    _name: Option<Left<L::Names, TheName, NameRecord>>,
+    _name: Option<NameLeft<L>>,
     _file: Option<Left<L::Files, TheFile, Openers>>,
+    /// The folder that has heard of it in the hold, and is looked at next.
+    above: Option<TheName>,
 }
 /// The table of one container. Whoever touches it has its lock.
 pub struct OpenNames<L: Lists> {
@@ -180,6 +219,64 @@ pub enum Meets {
     /// The name is free, and the tree can't say which numbers something new would get. So nothing is made there.
     Unknown,
 }
+/// Where somebody stands who looks for a name: in which folder.
+#[derive(Debug)]
+pub enum Stands {
+    /// That one has no name here: it's the top of a tree, or the tree can't be changed.
+    AtTheTop,
+    /// In the folder of this open.
+    By(OpenNr),
+    /// In one on the way.
+    Walks(Walker),
+}
+/// One who goes along a path, and the folder where that is. Whoever has it has to [end](Stands::ends) it, or the record stays for good.
+#[must_use = "its folder's record stays until it ends"]
+#[derive(Debug)]
+pub struct Walker(TheName);
+impl Stands {
+    /// The record of that folder. The open of a handle may have left in the middle of a call.
+    fn folder<L: Lists>(&self, all: &mut OpenNames<L>) -> Result<Option<TheName>, NtStatus> {
+        match self {
+            Stands::AtTheTop => Ok(None),
+            Stands::By(open) => {
+                let its = all.opens.find(open);
+                its.map(|its| its.name)
+                    .ok_or(NtStatus::STATUS_INVALID_HANDLE)
+            }
+            Stands::Walks(Walker(name)) => Ok(Some(*name)),
+        }
+    }
+    /// The look of somebody who goes on to what has this name in the folder. After a no everybody stands where they stood.
+    pub fn goes_on<L: Lists>(
+        &mut self,
+        table: &mut impl Table<Lists = L>,
+        room: &mut NameRoom<L>,
+        to: TheName,
+    ) -> Result<(), NtStatus> {
+        table.with(|all| {
+            let from = self.folder(all)?;
+            all.is_known(&mut room.0, to, from);
+            if let Some(its) = all.names.find(&to.key()) {
+                its.walkers = its.walkers.saturating_add(1)
+            }
+            // The new one is inside of the old one, so that one is still needed.
+            if let Stands::Walks(Walker(name)) = self {
+                all.walker_leaves(*name)
+            }
+            *self = Stands::Walks(Walker(to));
+            Ok(())
+        })
+    }
+    /// It stands nowhere any more. Nobody holds a lock.
+    pub fn ends(self, table: &mut impl Table) {
+        if let Stands::Walks(Walker(name)) = self
+            && !wrong!(AWalkStaysWhereItEnds)
+        {
+            table.with(|all| all.walker_leaves(name));
+            settles(table, Some(name))
+        }
+    }
+}
 /// The tree hears no, and has changed nothing. Why is kept here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Refused;
@@ -201,6 +298,8 @@ struct Comes {
     folder: Option<TheFile>,
     file: TheFile,
     name: Option<TheName>,
+    /// The record of the folder where the name is.
+    above: Option<TheName>,
     by: By,
 }
 /// By what somebody opens something.
@@ -212,12 +311,13 @@ enum By {
     AnOpen,
 }
 impl Meets {
-    fn comes<L: Lists>(self, all: &mut OpenNames<L>) -> Result<Comes, NtStatus> {
+    fn comes<L: Lists>(self, all: &mut OpenNames<L>, stands: &Stands) -> Result<Comes, NtStatus> {
         match self {
             Meets::There(file, entry) => Ok(Comes {
                 folder: None,
                 file,
                 name: entry.map(|entry| TheName { file, entry }),
+                above: stands.folder(all)?,
                 by: By::ItsName,
             }),
             Meets::Again(open) => {
@@ -228,6 +328,8 @@ impl Meets {
                     folder: None,
                     file: its.file,
                     name: its.name,
+                    // The name has its record.
+                    above: None,
                     by: By::AnOpen,
                 })
             }
@@ -235,6 +337,7 @@ impl Meets {
                 folder: Some(folder),
                 file: name.file,
                 name: Some(name),
+                above: stands.folder(all)?,
                 by: By::ItsName,
             }),
             Meets::Unknown => Err(NtStatus::STATUS_NOT_SUPPORTED),
@@ -309,6 +412,7 @@ impl<L: Lists> Opening<L> {
         &mut self,
         table: &mut impl Table<Lists = L>,
         meets: Meets,
+        stands: &Stands,
     ) -> Result<(), Refused> {
         if self.said.is_some() {
             // The tree asks once at most, and there is room for one.
@@ -318,7 +422,7 @@ impl<L: Lists> Opening<L> {
         #[cfg(carrick_planted)]
         let late = &mut self.late;
         let said = table.with(|all| {
-            let comes = meets.comes(all)?;
+            let comes = meets.comes(all, stands)?;
             let its = Puts::of(brings, empties, comes);
             #[cfg(carrick_planted)]
             if if comes.folder.is_some() {
@@ -342,15 +446,19 @@ impl<L: Lists> Opening<L> {
         answer
     }
     /// After the tree's hold. `None` if the tree has said no by itself, and there was no look.
-    /// The open is told once.
+    /// The open is told once, and all folders above know of it then.
     pub fn done(&mut self, table: &mut impl Table<Lists = L>) -> Option<Result<IsOpen, NtStatus>> {
         #[cfg(carrick_planted)]
         if let (Some(comes), Some(Ok(_))) = (self.late, &self.said) {
             let (its, rooms) = (Puts::of(self.its, self.empties, comes), &mut self.rooms);
             return Some(Ok(table.with(|all| all.enters(rooms, its, comes))));
         }
-        let _: &mut _ = table;
-        self.said.take()
+        let said = self.said.take();
+        if let Some(Ok(IsOpen(open))) = &said {
+            let name = table.with(|all| all.opens.find(open).and_then(|its| its.name));
+            tells(table, name)
+        }
+        said
     }
 }
 impl NameRecord {
@@ -358,7 +466,19 @@ impl NameRecord {
     const NEW: NameRecord = NameRecord {
         is: Name::There,
         opens: 0,
+        walkers: 0,
+        above: None,
+        inside: 0,
+        busy: 0,
+        told: Told::No,
     };
+    /// It's open, or something further down is.
+    fn has_an_open(&self) -> bool {
+        (self.opens, self.busy) != (0, 0)
+    }
+    fn is_nobodys(&self) -> bool {
+        (self.opens, self.walkers, self.inside) == (0, 0, 0)
+    }
 }
 impl<L: Lists> OpenNames<L> {
     /// Nobody has anything open. There can be so many opens at once.
@@ -433,11 +553,7 @@ impl<L: Lists> OpenNames<L> {
     /// All of it goes in. It fits.
     fn enters(&mut self, rooms: &mut Rooms<L>, puts: Puts, comes: Comes) -> IsOpen {
         if let Some(name) = comes.name {
-            if self.names.find(&name.key()).is_none()
-                && let Some(room) = rooms.name.take()
-            {
-                self.names.put(room, name.key(), NameRecord::NEW)
-            }
+            self.is_known(&mut rooms.name, name, comes.above);
             if let Some(its) = self.names.find(&name.key()) {
                 its.opens = its.opens.saturating_add(1)
             }
@@ -470,6 +586,89 @@ impl<L: Lists> OpenNames<L> {
             self.opens.put(room, nr, its)
         }
         IsOpen(nr)
+    }
+    /// The name has a record, in this folder's.
+    fn is_known(
+        &mut self,
+        room: &mut Option<Room<L::Names, TheName, NameRecord>>,
+        name: TheName,
+        above: Option<TheName>,
+    ) {
+        if self.names.find(&name.key()).is_some() {
+            return;
+        }
+        if let Some(room) = room.take() {
+            self.names.put(room, name.key(), NameRecord::NEW);
+            self.lies_in(name, above)
+        }
+    }
+    /// It's in this folder from now on, and was in none. It hasn't told that one anything.
+    fn lies_in(&mut self, name: TheName, above: Option<TheName>) {
+        if let Some(its) = self.names.find(&name.key()) {
+            its.above = above
+        }
+        if let Some(above) = above.and_then(|above| self.names.find(&above.key())) {
+            above.inside = above.inside.saturating_add(1)
+        }
+    }
+    /// It's in no folder any more. Whoever asks for that [settles](settles) the one that it was in after the hold.
+    fn lies_nowhere(&mut self, name: TheName) -> Option<TheName> {
+        let its = self.names.find(&name.key())?;
+        let told = mem::replace(&mut its.told, Told::No);
+        let from = its.above.take()?;
+        if let Some(above) = self.names.find(&from.key()) {
+            above.loses(told, Inside::No)
+        }
+        Some(from)
+    }
+    /// One step up for an open that has come: the folder hears that there is something open in it. `None` at the top.
+    fn tells(&mut self, name: TheName) -> Option<TheName> {
+        let its = self.names.find(&name.key())?;
+        let above = its.above?;
+        if its.told == Told::Yes && wrong!(AWayUpEndsWhereSomebodyWas) {
+            return None;
+        }
+        // Maybe it isn't open any more, or another way up has told it.
+        if its.has_an_open() && its.told == Told::No {
+            its.told = Told::Yes;
+            if let Some(above) = self.names.find(&above.key()) {
+                above.busy = above.busy.saturating_add(1)
+            }
+        }
+        Some(above)
+    }
+    /// One step up for somebody who has gone. A record that nobody needs goes, and the folder above counts one less. `None` if it has nothing to hear.
+    fn settles(&mut self, name: TheName) -> (Option<NameLeft<L>>, Option<TheName>) {
+        let Some(its) = self.names.find(&name.key()) else {
+            return (None, None);
+        };
+        let told = if its.has_an_open() {
+            Told::No
+        } else {
+            mem::replace(&mut its.told, Told::No)
+        };
+        let inside = if its.is_nobodys() || wrong!(WhoGoesUpLooksAtNothing) {
+            Inside::No
+        } else {
+            Inside::Yes
+        };
+        let above = its.above;
+        let left = match inside {
+            Inside::No => self.names.take(&name.key()),
+            Inside::Yes => None,
+        };
+        if (told, inside) == (Told::No, Inside::Yes) {
+            return (left, None);
+        }
+        if let Some(above) = above.and_then(|above| self.names.find(&above.key())) {
+            above.loses(told, inside)
+        }
+        (left, above)
+    }
+    fn walker_leaves(&mut self, name: TheName) {
+        if let Some(its) = self.names.find(&name.key()) {
+            its.walkers = its.walkers.saturating_sub(1)
+        }
     }
     /// What the name of an open is now, what the open takes along, and whether others have the name too. `None` if it has no name here.
     fn stands(&mut self, nr: OpenNr) -> Option<(TheName, Name, Leaves, Others)> {
@@ -506,15 +705,14 @@ impl<L: Lists> OpenNames<L> {
             _open: self.opens.take(&nr),
             _name: None,
             _file: None,
+            above: None,
         };
         self.count = self.count.saturating_sub(1);
         if let Some(key) = its.name.map(TheName::key)
             && let Some(name) = self.names.find(&key)
         {
             name.opens = name.opens.saturating_sub(1);
-            if name.opens == 0 {
-                rest._name = self.names.take(&key)
-            }
+            (rest._name, rest.above) = self.settles(key)
         }
         let claim = if wrong!(ALeaverTakesWhatItWouldHave) {
             its.then
@@ -530,6 +728,39 @@ impl<L: Lists> OpenNames<L> {
             }
         }
         Some(rest)
+    }
+}
+/// Whether a record is still inside of the one above.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Inside {
+    No,
+    Yes,
+}
+impl NameRecord {
+    /// One of those inside goes, or has nothing open any more, or both. It may have told that.
+    fn loses(&mut self, told: Told, inside: Inside) {
+        if told == Told::Yes {
+            self.busy = self.busy.saturating_sub(1)
+        }
+        if inside == Inside::No {
+            self.inside = self.inside.saturating_sub(1)
+        }
+    }
+}
+/// Up to the top, one hold for each folder. Something is open there, or has just been.
+fn tells(table: &mut impl Table, mut from: Option<TheName>) {
+    while let Some(name) = from {
+        from = table.with(|all| all.tells(name));
+        if wrong!(OnlyItsOwnFolderHears) {
+            return;
+        }
+    }
+}
+/// As far up as anything changes, one hold for each folder. Somebody has gone from the first one. What is left of a record is dropped after each hold.
+fn settles(table: &mut impl Table, mut from: Option<TheName>) {
+    while let Some(name) = from {
+        let (_left, above) = table.with(|all| all.settles(name));
+        from = above
     }
 }
 /// What the tree shows of something that is open. Its name is known here.
@@ -560,9 +791,9 @@ pub fn is_emptied(table: &mut impl Table, open: &IsOpen) {
     }
 }
 /// Whether anybody may open what has this name. A name that goes says so before anything else that is wrong: whoever wants a new one hears that, and not that there is one.
-pub fn may_open(table: &mut impl Table, meets: Meets) -> Result<(), NtStatus> {
+pub fn may_open(table: &mut impl Table, meets: Meets, stands: &Stands) -> Result<(), NtStatus> {
     table.with(|all| {
-        let Some(key) = meets.comes(all)?.name.map(TheName::key) else {
+        let Some(key) = meets.comes(all, stands)?.name.map(TheName::key) else {
             return Ok(());
         };
         let its = all.names.find(&key).map(|its| its.is);
@@ -599,55 +830,133 @@ pub enum There {
     /// Somebody else, with the name's own number.
     Another(TheName, Now),
 }
-/// The look for a program that gives the name of an open other letters, or another folder. After a yes the tree does it, and whoever has lost the name to it has none any more.
-///
-/// A file or an empty folder. Whether anything below a full one is open nobody counts yet, so whoever asks refuses that before.
-pub fn renames(
-    table: &mut impl Table,
-    (open, now): (OpenNr, Now),
-    (to, there): (TheFile, There),
-    asked: Renames,
-) -> Result<(), NtStatus> {
-    table.with(|all| {
+/// Into which folder a name goes.
+#[derive(Debug)]
+pub enum To<'a> {
+    /// The one where it is.
+    Beside,
+    /// The one where somebody stands.
+    Where(&'a Stands),
+}
+/// A name has moved. Nobody holds a lock.
+#[must_use = "the folders don't know it until this ends"]
+#[derive(Debug)]
+pub struct Moved {
+    name: TheName,
+    /// Where it was, if that is another folder.
+    from: Option<TheName>,
+}
+impl Moved {
+    /// All folders above know it. Before that the call doesn't come back.
+    pub fn ends(self, table: &mut impl Table) {
+        tells(table, Some(self.name));
+        settles(table, self.from)
+    }
+}
+/// What a move does with the records.
+struct Goes {
+    name: TheName,
+    /// The folder where it is, and the one where it will be.
+    from: Option<TheName>,
+    to: Option<TheName>,
+    /// Who loses the new name to it.
+    loses: Option<TheName>,
+}
+impl<L: Lists> OpenNames<L> {
+    /// Whether the name may move so. Nothing changes.
+    #[inline(never)]
+    fn may_move(
+        &mut self,
+        (open, now): (OpenNr, Now),
+        (to, there): (To<'_>, There),
+        asked: Renames,
+    ) -> Result<Goes, NtStatus> {
         let refused = NtStatus::STATUS_ACCESS_DENIED;
-        let (_, name, ..) = all.stands(open).ok_or(refused)?;
+        let (its, name, ..) = self.stands(open).ok_or(refused)?;
+        let record = self.names.find(&its.key()).ok_or(refused)?;
+        let from = record.above;
+        let walkers_count = record.inside != 0 && wrong!(AWalkerCountsAsAnOpen);
+        let below = if record.busy == 0 && !walkers_count {
+            Below::AllIsClosed
+        } else {
+            Below::SomethingIsOpen
+        };
         let old = Old {
             what: now.what,
             name,
-            below: Below::AllIsClosed,
+            below,
         };
-        let (new, loses) = match there {
-            There::Nothing => (New::Nothing, None),
-            There::Itself => (New::Itself, None),
-            There::Another(its, now) => {
-                // The one that goes isn't another one's any more, and nobody can have it before it's gone. Nobody has asked Windows.
-                let record = all.names.find(&its.key()).map(|its| its.is);
-                record.unwrap_or(Name::There).opens()?;
-                let by_this_name = if record.is_some() {
-                    ByThisName::Somebody
-                } else {
-                    ByThisName::Nobody
-                };
-                let openers = all.files.find(&its.file).map(|its| *its);
-                let another = Another {
-                    what: now.what,
-                    marks: now.marks,
-                    by_this_name,
-                    openers: openers.unwrap_or_default(),
-                };
-                (New::Another(another), Some(its))
-            }
-        };
+        let (new, loses) = self.has_it(there)?;
         let renamed = asked.finds(old, new)?;
-        if !wrong!(AFolderThatGoesTakesANewName) {
-            all.folder_is(to).opens()?
-        }
-        if let (Renamed::Replaces, Some(its)) = (renamed, loses)
+        Ok(Goes {
+            name: its,
+            from,
+            to: match to {
+                To::Beside => from,
+                To::Where(stands) => stands.folder(self)?,
+            },
+            loses: loses.filter(|_| renamed == Renamed::Replaces),
+        })
+    }
+    /// Who has the new name, in the words of the rules.
+    #[inline(never)]
+    fn has_it(&mut self, there: There) -> Result<(New, Option<TheName>), NtStatus> {
+        let (its, now) = match there {
+            There::Nothing => return Ok((New::Nothing, None)),
+            There::Itself => return Ok((New::Itself, None)),
+            There::Another(its, now) => (its, now),
+        };
+        // The one that goes isn't another one's any more, and nobody can have it before it's gone. Nobody has asked Windows.
+        let record = self.names.find(&its.key()).map(|its| its.is);
+        record.unwrap_or(Name::There).opens()?;
+        let by_this_name = if record.is_some() {
+            ByThisName::Somebody
+        } else {
+            ByThisName::Nobody
+        };
+        let openers = self.files.find(&its.file).map(|its| *its);
+        let another = Another {
+            what: now.what,
+            marks: now.marks,
+            by_this_name,
+            openers: openers.unwrap_or_default(),
+        };
+        Ok((New::Another(another), Some(its)))
+    }
+    fn moves(&mut self, its: Goes) -> Moved {
+        if let Some(loses) = its.loses
             && !wrong!(AReplacedNameIsStillThere)
         {
-            all.becomes(its, Name::Gone)
+            self.becomes(loses, Name::Gone);
+            // Its folder is the one that the other name comes into, so that one is still needed.
+            let _: Option<TheName> = self.lies_nowhere(loses);
         }
-        Ok(())
+        let from = if its.from == its.to || wrong!(AMoveStaysInItsOldFolder) {
+            None
+        } else {
+            let from = self.lies_nowhere(its.name);
+            self.lies_in(its.name, its.to);
+            from
+        };
+        Moved {
+            name: its.name,
+            from,
+        }
+    }
+}
+/// The look for a program that gives the name of an open other letters, or another folder. After a yes the tree does it, and whoever has lost the name to it has none any more.
+pub fn renames(
+    table: &mut impl Table,
+    what: (OpenNr, Now),
+    (folder, to, there): (TheFile, To<'_>, There),
+    asked: Renames,
+) -> Result<Moved, NtStatus> {
+    table.with(|all| {
+        let goes = all.may_move(what, (to, there), asked)?;
+        if !wrong!(AFolderThatGoesTakesANewName) {
+            all.folder_is(folder).opens()?
+        }
+        Ok(all.moves(goes))
     })
 }
 /// The last handle of an open has gone, and nobody holds a lock. **Once [`ends`](Self::ends) has come back, the open has left, and if it took the name along, the tree doesn't have it any more.**
@@ -663,6 +972,8 @@ pub struct Closing<L: Lists> {
     had: (Name, Others),
     has_looked: bool,
     rest: Option<Rest<L>>,
+    /// The folder that has lost the name.
+    above: Option<TheName>,
 }
 impl<L: Lists> Closing<L> {
     /// The first hold, in the table alone. `None` if the open has left with that: almost always.
@@ -675,8 +986,11 @@ impl<L: Lists> Closing<L> {
             _ => Ok(all.leaves(IsOpen(nr))),
         });
         match first {
-            // What is left is dropped here, after the hold.
-            Ok(_) => None,
+            Ok(rest) => {
+                // What is left is dropped here, after the hold.
+                settles(table, rest.and_then(|rest| rest.above));
+                None
+            }
             Err((name, _is, _others)) => Some(Closing {
                 open: nr,
                 name,
@@ -684,6 +998,7 @@ impl<L: Lists> Closing<L> {
                 had: (_is, _others),
                 has_looked: false,
                 rest: None,
+                above: None,
             }),
         }
     }
@@ -709,6 +1024,9 @@ impl<L: Lists> Closing<L> {
             if goes || after != Name::Gone {
                 all.becomes(self.name, after)
             }
+            if goes {
+                self.above = all.lies_nowhere(self.name)
+            }
             if goes || !wrong!(OnlyWhoTakesTheNameLeaves) {
                 self.rest = all.leaves(IsOpen(self.open))
             }
@@ -721,7 +1039,9 @@ impl<L: Lists> Closing<L> {
             // The tree doesn't have the name any more.
             self.rest = table.with(|all| all.leaves(IsOpen(self.open)))
         }
-        drop(self.rest)
+        let above = self.rest.and_then(|rest| rest.above);
+        settles(table, above);
+        settles(table, self.above)
     }
 }
 /// Gives an open its handle. Without one the open is closed at once, in the same call: nobody else could do it.

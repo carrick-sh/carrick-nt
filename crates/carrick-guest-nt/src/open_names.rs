@@ -13,8 +13,8 @@ use carrick_nt_user::{
     Openers,
     changes::{Mapped, What},
     open_names::{
-        Closing, Entry, IsOpen, Lists, Meets, NameRecord, Now, OpenNames, OpenNr, OpenRecord,
-        Records, Rooms, Table, TheFile, TheName,
+        Closing, Entry, IsOpen, Lists, Meets, NameRecord, NameRoom, Now, OpenNames, OpenNr,
+        OpenRecord, Records, Rooms, Table, TheFile, TheName,
     },
 };
 use carrick_sync::{At, Drain, Law, Level, Locked, MayAllocate, ObjectL};
@@ -71,6 +71,12 @@ pub(crate) fn rooms<S: Sys, H: MayAllocate>(
         Vacant::new(at)?,
         Vacant::new(at)?,
     ))
+}
+/// Memory for one more folder on a way.
+pub(crate) fn name_room<S: Sys, H: MayAllocate>(
+    at: &mut At<'_, H>,
+) -> Result<NameRoom<Ours<S>>, TakeError> {
+    Ok(NameRoom::of(Vacant::new(at)?))
 }
 /// One for each container.
 pub(crate) struct OfContainer<S: Sys>(OpenNames<Ours<S>>);
@@ -188,13 +194,18 @@ impl<S: Sys> Session<S> {
         (node, file): (&Node<S>, FileId),
         (rights, shares): (carrick_nt_abi::FileRights, carrick_nt_abi::FileShares),
     ) -> Result<(), carrick_nt_abi::NtStatus> {
-        use carrick_nt_user::{Claim, changes::Leaves, open_names::Empties};
+        use carrick_nt_user::{
+            Claim,
+            changes::Leaves,
+            open_names::{Empties, Stands},
+        };
         let rooms = rooms(&mut cx.at).expect("there is memory");
         let claims = Claim::of(rights, shares);
         let mut opening = Opening::new(claims, Leaves::AsItIs, Empties::No, rooms);
         let _ = opening.looks(
             &mut self.table(&mut cx.at),
             Meets::There(the_file(file), None),
+            &Stands::AtTheTop,
         );
         let open = opening.done(&mut self.table(&mut cx.at));
         let open = open.expect("it has looked")?;

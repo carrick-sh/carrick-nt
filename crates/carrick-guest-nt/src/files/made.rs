@@ -12,7 +12,7 @@ use super::{asked::there_is, *};
 use crate::{
     load::refused,
     nt::{Nt, NtProcess},
-    open_names::{Opening, Ours, meets, rooms},
+    open_names::{Opening, Ours, meets, name_room, rooms, the_name},
 };
 use carrick_files::{
     Asker, Change, ChangeEnd, FileId, Keeps, Letter, Limits, Look, Made, New, NewKind, NewTimes,
@@ -372,7 +372,7 @@ where
     let session = &me.process.session;
     let taken = asked::counts(session)?;
     let mut question = Question::of(cx, asked)?;
-    let (node, open) = is_there(cx, me, &here.node, (name, asked), &mut question)?;
+    let (node, open) = is_there(cx, me, here, (name, asked), &mut question)?;
     let found = question.found.as_ref().map_err(|why| *why)?;
     here.goes_to(node, found, name);
     let file = opened(cx, me, here, (found, asked), (taken, open))?;
@@ -383,7 +383,7 @@ where
 fn is_there<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    above: &Node<S>,
+    above: &Here<S>,
     (name, asked): (&OneName, FileAsked),
     question: &mut Question<S>,
 ) -> Result<(Node<S>, IsOpen), Early>
@@ -498,7 +498,7 @@ impl<S: Sys> Here<S> {
 fn looks<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    above: &Node<S>,
+    above: &Here<S>,
     wants: &Wants<'_>,
     question: &mut Question<S>,
 ) -> Result<(Node<S>, IsOpen), Early>
@@ -515,7 +515,7 @@ where
         let meets = meets(&seen);
         *found = wants.finds(&seen);
         if found.is_err() {
-            if let Err(why) = may_open(&mut session.table(at), meets)
+            if let Err(why) = may_open(&mut session.table(at), meets, &above.stands)
                 && seen.node.is_some()
                 && !wrong!(ANameThatGoesIsLikeAnyOther)
             {
@@ -528,17 +528,17 @@ where
             late = Some(meets);
             return Ok(());
         }
-        let let_in = opening.looks(&mut session.table(at), meets);
+        let let_in = opening.looks(&mut session.table(at), meets, &above.stands);
         let_in.map_err(|_| Refused)
     };
-    let node = asks_about(cx, me.stops(), above, (units, wants), &mut look)?;
+    let node = asks_about(cx, me.stops(), &above.node, (units, wants), &mut look)?;
     if let Err(why) = found {
         return Err((*why).into());
     }
     #[cfg(carrick_planted)]
     if let Some(meets) = late {
         cx.turns_for_nothing(3);
-        let _ = opening.looks(&mut session.table(&mut cx.at), meets);
+        let _ = opening.looks(&mut session.table(&mut cx.at), meets, &above.stands);
     }
     let open = opening.done(&mut session.table(&mut cx.at));
     // A no of either look is an error already, and after two yeses the tree gives what it has shown.
@@ -617,12 +617,12 @@ pub(super) fn no_change(why: ChangeEnd) -> Early {
     };
     refused.into()
 }
-/// What has this name, in any letters, by one look-up. It's for the folders on a way.
+/// What has this name, in any letters, by one look-up. It's for the folders on a way, and from that look on the table knows that somebody stands in this one.
 #[inline(never)]
-pub(super) fn named<S: Sys>(
+pub(super) fn goes_on<S: Sys>(
     cx: &mut Cx<'_, S>,
-    mine: &Stops<S>,
-    above: &Node<S>,
+    (session, mine): (&Session<S>, &Stops<S>),
+    here: &mut Here<S>,
     units: &[u16],
 ) -> Result<Option<Node<S>>, Early>
 where
@@ -632,9 +632,29 @@ where
     let Some(name) = in_bytes(units, &mut bytes) else {
         return Ok(None);
     };
-    asks(cx, mine, |cx, until| {
-        above.lookup(&mut cx.at, &us(&cx.me), name, until)
-    })
+    let mut room = name_room(&mut cx.at)?;
+    let (above, stands) = (&here.node, &mut here.stands);
+    let mut said = Ok(());
+    let done = asks(cx, mine, |cx, until| {
+        let look = &mut |at: &mut At<'_, _>, seen: Seen<'_>| {
+            let name = the_name(seen.node.as_ref().ok_or(Refused)?)?;
+            said = stands.goes_on(&mut session.table(at), &mut room, name);
+            said.map_err(|_| Refused)
+        };
+        let by = &us(&cx.me);
+        match above.ask(&mut cx.at, by, Some(name), Keeps::File, until, look) {
+            Err(ChangeEnd::File(why)) => Err(why),
+            done => Ok(done),
+        }
+    })?;
+    match done {
+        Ok(node) => Ok(Some(node)),
+        Err(ChangeEnd::Missing | ChangeEnd::FolderGone) => Ok(None),
+        Err(why) => {
+            said?;
+            Err(no_change(why))
+        }
+    }
 }
 /// The name as the core has it. `None` if it's longer there than any, or isn't a text: one half of a letter that takes two units.
 ///
