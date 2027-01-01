@@ -1,4 +1,4 @@
-//! How a name goes, and when (`delete_rules.json`, `rename_rules.json`).
+//! How a name goes, and when (`delete_rules.json`, `rename_rules.json`, `copy_rules.json`).
 //!
 //! **It goes with a handle, and never at the call itself.** What the call says is known for the name at once: whoever opens it is refused. With [`AT_ONCE`](DeleteFlags::AT_ONCE) the name goes as
 //! soon as this handle is closed, and without it with the last one. A copy of a handle is the same one, also in another program.
@@ -67,7 +67,7 @@ pub enum Leaves {
     AsItIs,
     /// It has been opened with `FILE_DELETE_ON_CLOSE`. Until then nobody sees that, and nobody can take it back.
     SaysThatItGoes,
-    /// It has said that the name goes at once.
+    /// It has said that the name goes at once, and nothing else since.
     TakesTheName,
 }
 impl Its {
@@ -77,8 +77,13 @@ impl Its {
             return Err(NtStatus::STATUS_FILE_DELETED);
         }
         let Deletes(flags) = says;
+        // The last word counts, also if the handle has said "at once" before.
+        let leaves = if leaves == Leaves::TakesTheName && !wrong!(AnEarlierWordCounts) {
+            Leaves::AsItIs
+        } else {
+            leaves
+        };
         if !flags.has(DeleteFlags::GOES) {
-            // A handle that has said "at once" before keeps that. If it says "goes" by the old class now, the name goes with it, and not with the last one. Nobody has asked Windows about that.
             return Ok((Name::There, leaves));
         }
         let at_once = flags.has(DeleteFlags::AT_ONCE);

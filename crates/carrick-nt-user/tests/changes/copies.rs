@@ -512,34 +512,10 @@ static OPENS: [(&str, &str); 2] = [
     ),
 ];
 /// The same.
-static GOES: [(&str, &str); 8] = [
+static GOES: [(&str, &str); 2] = [
     (
         "  0x8: 0xc00000bb, and without that 0x0; then it's in the list",
         "  0x8: 0xc00000bb, and without that 0xc00000bb; then it's in the list",
-    ),
-    (
-        "  at once (0x0, 0x0), then by class 13 that it goes: 0x0; its handle is closed and it's in the list, the other one too and it's not in the list (2)",
-        "  at once (0x0, 0x0), then by class 13 that it goes: 0x0; its handle is closed and it's not in the list (2), the other one too and it's not in the list (2)",
-    ),
-    (
-        "  at once (0x0, 0x0), then by class 64 that it goes: 0x0; its handle is closed and it's in the list, the other one too and it's not in the list (2)",
-        "  at once (0x0, 0x0), then by class 64 that it goes: 0x0; its handle is closed and it's not in the list (2), the other one too and it's not in the list (2)",
-    ),
-    (
-        "  at once, and by class 13 that it stays (0x0, 0x0), then by class 13 that it goes: 0x0; its handle is closed and it's in the list, the other one too and it's not in the list (2)",
-        "  at once, and by class 13 that it stays (0x0, 0x0), then by class 13 that it goes: 0x0; its handle is closed and it's not in the list (2), the other one too and it's not in the list (2)",
-    ),
-    (
-        "  at once, and by class 13 that it stays (0x0, 0x0), then by class 64 that it goes: 0x0; its handle is closed and it's in the list, the other one too and it's not in the list (2)",
-        "  at once, and by class 13 that it stays (0x0, 0x0), then by class 64 that it goes: 0x0; its handle is closed and it's not in the list (2), the other one too and it's not in the list (2)",
-    ),
-    (
-        "  at once, and by class 64 that it stays (0x0, 0x0), then by class 13 that it goes: 0x0; its handle is closed and it's in the list, the other one too and it's not in the list (2)",
-        "  at once, and by class 64 that it stays (0x0, 0x0), then by class 13 that it goes: 0x0; its handle is closed and it's not in the list (2), the other one too and it's not in the list (2)",
-    ),
-    (
-        "  at once, and by class 64 that it stays (0x0, 0x0), then by class 64 that it goes: 0x0; its handle is closed and it's in the list, the other one too and it's not in the list (2)",
-        "  at once, and by class 64 that it stays (0x0, 0x0), then by class 64 that it goes: 0x0; its handle is closed and it's not in the list (2), the other one too and it's not in the list (2)",
     ),
     (
         "  it becomes read-only meanwhile: 0, and it's not in the list (2)",
