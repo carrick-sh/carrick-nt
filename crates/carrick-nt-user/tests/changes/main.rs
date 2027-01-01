@@ -1,7 +1,8 @@
-//! The rules about names, deletes, times and lengths, against each line of `rename_rules.json`, `delete_rules.json` and `time_rules.json`.
+//! The rules about names, deletes, times and lengths, against each line of `rename_rules.json`, `delete_rules.json` and `time_rules.json`, and the parts of `copy_rules.json` about the same things.
 //!
-//! The three programs are here once more, and ask a folder on paper (`paper.rs`) instead of Windows. What they say has to be what they said there, letter by letter. So a line that Windows says and
+//! The four programs are here once more, and ask a folder on paper (`paper.rs`) instead of Windows. What they say has to be what they said there, letter by letter. So a line that Windows says and
 //! nobody asks for is an error too, but for those that a test [names](But). The folder knows who is where and who has what open, and has no rule of its own: each yes and no is one of `carrick_nt_user::changes`, or of an open.
+mod copies;
 mod deletes;
 mod paper;
 mod renames;
@@ -27,10 +28,14 @@ impl Said {
     /// `but` is what isn't compared, or not with what Windows says. The test's output names each line that nobody checks.
     fn is_what_windows_says(&self, recorded: &str, but: &But) {
         let windows = lines(recorded);
+        self.is_what_these_say(&windows, but)
+    }
+    /// The same for a part of a recording.
+    fn is_what_these_say(&self, windows: &[String], but: &But) {
         let (mut differ, mut unchecked) = (0, 0);
         let mut ours = self.0.iter();
         let mut head = "";
-        for (nr, theirs) in (1..).zip(&windows) {
+        for (nr, theirs) in (1..).zip(windows) {
             if !theirs.starts_with(' ') {
                 head = theirs
             }

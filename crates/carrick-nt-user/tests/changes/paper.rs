@@ -74,6 +74,8 @@ struct Open {
     leaves: Leaves,
     keeps: Keeps,
     is_unsaved: bool,
+    /// Where its next read begins.
+    place: u64,
     /// Handles for this one open, in all programs.
     copies: usize,
 }
@@ -334,6 +336,7 @@ impl Sheet {
             },
             keeps: Keeps::default(),
             is_unsaved: false,
+            place: 0,
             copies: 1,
         });
         Ok((self.opens.len() - 1, done))
@@ -554,6 +557,19 @@ impl Paper {
             nr,
         })
     }
+    /// `CreateProcessW` and `LoadLibraryW`, as far as others can have the file open: each of them runs it, and lets others read and delete it.
+    pub fn runs(&self, name: &str) -> u32 {
+        let rights = FileRights::EXECUTE.with(FileRights::TO_ASK);
+        let shares = FileShares::READING.with(FileShares::DELETING);
+        let options = OpenOptions::WAITS.with(OpenOptions::NO_FOLDER);
+        let asked = FileAsked::to_open(rights, shares, options);
+        self.opens(name, asked).err().map_or(0, error)
+    }
+    /// The handle of a search in this folder.
+    pub fn lists(&self, name: &str) -> Result<Handle, u32> {
+        let asked = FileAsked::to_open(FileRights::TO_READ, FileShares::ALL, OpenOptions::WAITS);
+        self.opens(name, asked).map_err(error)
+    }
     /// The same by a status, below our folder's handle.
     pub fn opens_as(&self, name: &str, rights: u32, options: OpenOptions) -> NtStatus {
         let rights = FileRights::of(rights);
@@ -573,6 +589,7 @@ impl Paper {
             leaves: Leaves::AsItIs,
             keeps: Keeps::default(),
             is_unsaved: false,
+            place: 0,
             copies: 1,
         });
         Handle {
@@ -689,7 +706,7 @@ impl Handle {
         has.then_some(()).ok_or(NtStatus::STATUS_ACCESS_DENIED)
     }
     /// `NtSetInformationFile` with a record of this length, as far as nobody has to look at the file.
-    fn may_set(&self, class: u32, length: u32) -> Result<(), NtStatus> {
+    pub fn may_set(&self, class: u32, length: u32) -> Result<(), NtStatus> {
         let rights = self.paper.0.borrow().opens[self.nr].rights;
         Sets::of(class, UserLength::new(length))?.may(rights)
     }
@@ -759,6 +776,19 @@ impl Handle {
     pub fn reads(&self) -> u32 {
         why(self.needs(FileRights::READ))
     }
+    /// The next byte of a file that has `hello` in it. `None` at its end.
+    pub fn reads_on(&self) -> Result<Option<char>, u32> {
+        match self.reads() {
+            0 => {}
+            error => return Err(error),
+        }
+        let mut sheet = self.paper.0.borrow_mut();
+        let place = &mut sheet.opens[self.nr].place;
+        let nth = usize::try_from(*place).expect("a short file");
+        let its = "hello".chars().nth(nth);
+        *place += u64::from(its.is_some());
+        Ok(its)
+    }
     /// So many bytes at the beginning.
     pub fn writes(&self, bytes: u64) -> u32 {
         self.writes_at(0, bytes)
@@ -803,7 +833,7 @@ impl Handle {
     pub fn is_told(&self, info: &BasicInfo) -> u32 {
         why(self.told(info))
     }
-    fn told(&self, info: &BasicInfo) -> Result<(), NtStatus> {
+    pub fn told(&self, info: &BasicInfo) -> Result<(), NtStatus> {
         self.may_set(4, 40)?;
         let says = SetTimes::of(info)?;
         self.marks_are(By::AHandle, FileMarks::of(info.marks))?;
