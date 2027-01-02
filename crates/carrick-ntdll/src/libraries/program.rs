@@ -9,7 +9,7 @@ use crate::{
     carrick_close,
     threads::{block, program_begins},
 };
-use carrick_nt_abi::{AboveStacks, DataNumber, HearingFile, OurParameters};
+use carrick_nt_abi::{AboveStacks, DataNumber, HearingFile, OurParameters, WhoseImage};
 use carrick_nt_user::{AboveStack, Words};
 use carrick_pe_loader::{can_move, program_heads};
 use core::arch::naked_asm;
@@ -131,7 +131,7 @@ unsafe fn lies_there(
     let there = if wanted.is_null() {
         Err(NtStatus::STATUS_CONFLICTING_ADDRESSES)
     } else {
-        take_image(len as u64, wanted)
+        take_image(len as u64, wanted, WhoseImage::ThePrograms)
     };
     let at = match there {
         Ok(at) => at,
@@ -140,7 +140,8 @@ unsafe fn lies_there(
             if !can_move(&heads) {
                 return Err(NtStatus::STATUS_CONFLICTING_ADDRESSES);
             }
-            take_image(len as u64, GuestVa::NULL).map_err(|_| NtStatus::STATUS_NO_MEMORY)?
+            let anywhere = take_image(len as u64, GuestVa::NULL, WhoseImage::ThePrograms);
+            anywhere.map_err(|_| NtStatus::STATUS_NO_MEMORY)?
         }
         Err(_) => return Err(NtStatus::STATUS_NO_MEMORY),
     };
