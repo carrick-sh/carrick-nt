@@ -13,7 +13,7 @@ use loom::{
     sync::{Condvar, Mutex},
     thread,
 };
-use std::{boxed::Box, collections::BTreeMap, string::String, sync::Arc, vec::Vec};
+use std::{boxed::Box, cell::Cell, collections::BTreeMap, string::String, sync::Arc, vec::Vec};
 
 /// Why the core says that an operation is over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,10 +47,30 @@ impl Waiting {
         }
     }
 }
+loom::thread_local! {
+    /// This thread has the watch's lock.
+    static HAS_THE_LOCK: Cell<bool> = Cell::new(false);
+}
+/// A door wakes somebody as it goes, and news give back memory. Neither belongs into a hold for which others wait.
+fn goes_behind_the_hold() {
+    let has_it = HAS_THE_LOCK.try_with(Cell::get).unwrap_or(false);
+    assert!(
+        !has_it || std::thread::panicking(),
+        "something goes in the watch's hold"
+    )
+}
+/// What a program hears of one change.
+pub(in super::super) struct Told(String);
+impl Drop for Told {
+    fn drop(&mut self) {
+        goes_behind_the_hold()
+    }
+}
 /// It's opened by being dropped, as the core's are closed.
 pub(in super::super) struct Door(Arc<Waiting>);
 impl Drop for Door {
     fn drop(&mut self) {
+        goes_behind_the_hold();
         // Out of the watch, and not open yet: anything may happen here.
         thread::yield_now();
         self.0.ends(Why::TheDoorIsOpen)
@@ -60,12 +80,12 @@ pub(in super::super) struct Plays;
 impl Watching for Plays {
     type Door = Door;
     /// The way to a new file, and with `-` before it to one that has gone.
-    type Piece = String;
-    type Pieces = Vec<String>;
-    fn puts(all: &mut Vec<String>, piece: String) {
+    type Piece = Told;
+    type Pieces = Vec<Told>;
+    fn puts(all: &mut Vec<Told>, piece: Told) {
         all.push(piece)
     }
-    fn puts_before(all: &mut Vec<String>, mut first: Vec<String>) {
+    fn puts_before(all: &mut Vec<Told>, mut first: Vec<Told>) {
         first.append(all);
         *all = first
     }
@@ -76,7 +96,11 @@ pub(in super::super) struct AWatch(Arc<Mutex<Watch<Plays>>>);
 impl HasWatch for AWatch {
     type Kind = Plays;
     fn with<R>(&mut self, run: impl FnOnce(&mut Watch<Plays>) -> R) -> R {
-        run(&mut self.0.lock().expect("nobody fails"))
+        let mut watch = self.0.lock().expect("nobody fails");
+        HAS_THE_LOCK.with(|has| has.set(true));
+        let said = run(&mut watch);
+        HAS_THE_LOCK.with(|has| has.set(false));
+        said
     }
 }
 struct World {
@@ -110,7 +134,7 @@ impl Hears {
     }
     fn of(end: End<Plays>) -> Hears {
         match end.how {
-            ReadEnds::With(_) => Hears::These(end.news),
+            ReadEnds::With(_) => Hears::These(end.news.iter().map(|it| it.0.clone()).collect()),
             how @ (ReadEnds::WithoutNews
             | ReadEnds::TakenBack
             | ReadEnds::Closed
@@ -144,7 +168,7 @@ impl AWatch {
             } else {
                 Stands::Below
             };
-            let piece = || (LEN, std::format!("{before}{}{called}", tale.way));
+            let piece = || (LEN, Told(std::format!("{before}{}{called}", tale.way)));
             let first = watches.hears(news, stands).then(piece);
             Spelt::These([first, None, None, None, None, None])
         })
@@ -166,14 +190,18 @@ impl AWatch {
     }
     /// `Err` is a read that waits.
     fn asks(&self) -> Result<Hears, Arc<Waiting>> {
+        self.asks_with(ROOM)
+    }
+    fn asks_with(&self, room: UserLength) -> Result<Hears, Arc<Waiting>> {
         let waiting = Waiting::new();
         let door = Door(waiting.clone());
         let asked = self
             .clone()
-            .with(|its| its.asks(all_kinds(Whole::Yes), ROOM, door));
-        match asked.expect("nobody else waits") {
-            Asks::IsOver(end) => Ok(Hears::of(end)),
+            .with(|its| its.asks(all_kinds(Whole::Yes), room, door));
+        match asked {
+            Asks::IsOver(end, _behind) => Ok(Hears::of(end)),
             Asks::Waits => Err(waiting),
+            Asks::SomebodyWaits(_) => panic!("nobody else waits"),
         }
     }
     /// As the hidden thread does it.
@@ -427,8 +455,12 @@ fn only_one_read_waits() {
         let second = world
             .watch
             .clone()
-            .with(|its| its.asks(all_kinds(Whole::Yes), ROOM, door).err());
-        assert_eq!(second, Some(SomebodyWaits));
+            .with(|its| its.asks(all_kinds(Whole::Yes), ROOM, door));
+        assert!(
+            matches!(second, Asks::SomebodyWaits(_)),
+            "a second read waits"
+        );
+        drop(second);
         world.is_new('x');
         assert_eq!(world.watch.is_over(waiting.waits()), Hears::these(&["x"]));
         world.watch.has_no_news()
@@ -473,8 +505,8 @@ fn news_that_come_back_are_the_first_ones() {
             let why = waiting.waits();
             assert_eq!(world.watch.is_over(why), Hears::Ends(ReadEnds::TakenBack));
             assert_eq!(
-                world.watch.reads(),
-                heard,
+                world.watch.asks_with(UserLength::new(1_024)).ok(),
+                Some(heard.clone()),
                 "that is more than may be kept, or less"
             );
             world.watch.has_no_news()
@@ -482,4 +514,23 @@ fn news_that_come_back_are_the_first_ones() {
     }
     comes_back(&['y', 'z'], Hears::these(&["x", "y", "z"]));
     comes_back(&['y', 'z', 'w'], Hears::Ends(ReadEnds::WithoutNews))
+}
+/// More is kept than the next read has room for. It hears that something is lost, and the one after that waits.
+#[test]
+fn a_read_with_less_room_hears_that_news_are_lost() {
+    loom::model(|| {
+        let world = World::new();
+        world.is_new('x');
+        world.is_new('y');
+        let (waiting, short) = (Waiting::new(), UserLength::new(LEN.0));
+        let asked = {
+            let door = Door(waiting);
+            (world.watch.clone()).with(|its| its.asks(all_kinds(Whole::Yes), short, door))
+        };
+        let Asks::IsOver(end, _behind) = asked else {
+            panic!("news are kept, and a read waits")
+        };
+        assert_eq!(Hears::of(end), Hears::Ends(ReadEnds::WithoutNews));
+        world.watch.has_no_news()
+    })
 }
