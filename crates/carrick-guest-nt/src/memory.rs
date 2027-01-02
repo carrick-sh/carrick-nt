@@ -23,7 +23,9 @@ use carrick_mem::{
     AccessError, Allowed, Map, MapError, Mapped, Mappings, Mark, NewMapping, Ref, Shows, Sys,
     Transfer, Vacant,
 };
-use carrick_nt_abi::{BadProtection, MemoryInformation, NtStatus, PageKind, Protection};
+use carrick_nt_abi::{
+    BadProtection, MemoryInformation, NtStatus, PageKind, Protection, WhoseImage,
+};
 use carrick_sync::{At, ChangeL, Current, Law, Level, Locked, MayAllocate, ObjectL};
 use carrick_wire::{check, index, laid_out, low_half, record, sent, wrong};
 use core::{mem::offset_of, ops::ControlFlow};
@@ -563,7 +565,9 @@ fn reserve<S: Sys>(
         } else {
             its
         };
-        if begins == Begins::WithPages && is_too_much::<S>(its.pages) {
+        // A file may say any length, and most of that is often empty. So it's never refused for this.
+        let is_asked = kind == Kind::Own || wrong!(AFileIsRefusedForItsLength);
+        if is_asked && begins == Begins::WithPages && is_too_much::<S>(its.pages) {
             return Err(NtStatus::STATUS_COMMITMENT_LIMIT.into());
         }
         let new = New {
@@ -573,7 +577,7 @@ fn reserve<S: Sys>(
             has_pages: begins == Begins::WithPages,
         };
         comes((all, regions), at, me, room, new)?;
-        if kind == Kind::LateFile {
+        if matches!(kind, Kind::File | Kind::LateFile) {
             // Until its bytes are there.
             allow(all, at, me, its, Protection::of(PageKind::Write))?
         }
@@ -747,7 +751,8 @@ fn release<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, place: u64) -> Result<(
     });
     done.map_err(|why: Why| Early::from(why))?.map(drop)
 }
-/// Memory for a library that comes late, or for a new program's own file: how many bytes, and where, or 0. It counts like any other region of the program's, and it's one.
+/// Memory for a library that comes late, or for a new program's own file: how many bytes, where, or 0, and [which of the two](WhoseImage). It counts like any other region of the program's, and it's one. The
+/// program's own stays as long as the program does.
 pub(crate) fn take_image<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
@@ -756,8 +761,12 @@ pub(crate) fn take_image<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let [bytes, place, ..] = call.first;
-    let new = (Kind::LateFile, Begins::WithPages);
+    let [bytes, place, whose, _] = call.first;
+    let kind = match WhoseImage::from_raw(whose).ok_or(INVALID)? {
+        WhoseImage::ThePrograms if !wrong!(TheProgramsOwnImageCanGo) => Kind::File,
+        WhoseImage::ThePrograms | WhoseImage::ALibrarys => Kind::LateFile,
+    };
+    let new = (kind, Begins::WithPages);
     let regions = &me.process.regions;
     let start = reserve(cx, regions, (place, bytes), new, OF_A_FILE)?;
     compared(cx, me)?;

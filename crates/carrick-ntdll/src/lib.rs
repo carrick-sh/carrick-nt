@@ -25,7 +25,7 @@ mod sockets;
 mod threads;
 mod told;
 
-use carrick_nt_abi::{GuestVa, IoStatusBlock, NtHandle, NtServiceId, NtStatus};
+use carrick_nt_abi::{GuestVa, IoStatusBlock, NtHandle, NtServiceId, NtStatus, WhoseImage};
 use core::panic::PanicInfo;
 
 // Where a library begins and ends. The linker looks for it. It is assembler because a Rust function with a name of its own would be
@@ -269,12 +269,13 @@ pub unsafe extern "system" fn carrick_allocate(
     status
 }
 
-/// Takes memory for a file that is a program or a library: how many bytes, and where. Null is anywhere. All of them are 0 and can be written to. `VirtualFree` doesn't take it back, and [`free_image`] does. No other library of ours can call
+/// Takes memory for a file that is a program or a library: how many bytes, where, and [whose it is](WhoseImage). Null is anywhere. All of them are 0 and can be written to. `VirtualFree` doesn't take it back, and [`free_image`] does, if it's a library's. No other library of ours can call
 /// these two.
 ///
 /// Bare: a count of bytes.
-fn take_image(bytes: u64, at: GuestVa) -> Result<GuestVa, NtStatus> {
-    let (status, [start, _]) = asks(NtServiceId::TakesImage, [bytes, at.as_u64(), 0, 0]);
+fn take_image(bytes: u64, at: GuestVa, whose: WhoseImage) -> Result<GuestVa, NtStatus> {
+    let words = [bytes, at.as_u64(), whose.as_u64(), 0];
+    let (status, [start, _]) = asks(NtServiceId::TakesImage, words);
     match status {
         NtStatus::STATUS_SUCCESS => Ok(GuestVa::new(start)),
         why => Err(why),

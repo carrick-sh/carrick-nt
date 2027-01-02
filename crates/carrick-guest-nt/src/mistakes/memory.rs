@@ -6,6 +6,10 @@ carrick_wire::mistakes! {
     ALateLibraryStays => ["carrick-nt a_library_that_goes_takes_all_with_it" says "rounds that are left"];
     /// Whoever can say where an image begins can take it away, also the program's own.
     AnyImageCanGo => ["carrick-nt only_a_late_library_goes" says "an image that was there from the start"];
+    /// A program that another one has started lies where a late library would, so a wrong call takes it away under its own feet.
+    TheProgramsOwnImageCanGo => ["carrick-nt only_a_late_library_goes" says "s.exe p.exe: an image that was there from the start"];
+    /// A library says that it is longer than the machine's memory, and nearly all of it is empty. The program that needs it doesn't start, if another one starts it.
+    AFileIsRefusedForItsLength => ["carrick-nt a_file_that_is_too_long_isnt_read" says "s.exe p.exe: what went wrong"];
     /// `VirtualQuery` says of a late library that it's the program's own memory.
     ALateLibraryIsOwnMemory => ["carrick-nt a_late_library_is_an_image" says "whose memory it is"];
     /// A region's pages are there, and the process's list doesn't have it.

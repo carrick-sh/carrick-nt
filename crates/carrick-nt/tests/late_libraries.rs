@@ -7,7 +7,9 @@ mod ours;
 mod small;
 use carrick::How;
 use carrick_conformance_nt::{
-    programs::{CALLS_FIRST, Kept, LATE_LIBRARIES, LATE_ORDERS, LEFT_TWICE, UNWINDING, root},
+    programs::{
+        CALLS_FIRST, Kept, LATE_LIBRARIES, LATE_ORDERS, LEFT_TWICE, STARTS_ONE, UNWINDING, root,
+    },
     receipt::OracleReceipt,
 };
 use carrick_nt::{Folder, Parameters, Program, Room};
@@ -118,6 +120,30 @@ fn files_end_with(files: Folder, code: u32, why: &str) {
         for _ in 0..3 {
             let end = run(&machine, program.launch(&told).expect("it can start")).end;
             assert_eq!((end.how, end.code), (How::Exited, code), "{why}");
+        }
+        nothing_is_left(machine);
+    })
+}
+/// The same twice: the program is started from outside, and then by another one.
+fn files_end_both_ways(mut files: Folder, code: u32, why: &str) {
+    let starter = r"C:\app\s.exe";
+    files.file("app/s.exe", STARTS_ONE.read()).expect("a name");
+    let why = why.to_owned();
+    alone(move || {
+        let machine = machine(2);
+        for (path, line) in [(AT, ""), (starter, "s.exe p.exe")] {
+            let program = Program::from_files(path, &files).expect("it can start");
+            let told = Parameters {
+                path: path.into(),
+                command_line: line.into(),
+                folder: r"C:\app".into(),
+                ..Parameters::default()
+            };
+            for _ in 0..3 {
+                let end = run(&machine, program.launch(&told).expect("it can start")).end;
+                let ends = (end.how, end.code);
+                assert_eq!(ends, (How::Exited, code), "{path} {line}: {why}");
+            }
         }
         nothing_is_left(machine);
     })
@@ -930,6 +956,8 @@ code!(
     "6: mov r10d, 70001",
     // Anywhere.
     "7: xor edx, edx",
+    // For a library.
+    "xor r8d, r8d",
     "mov eax, 98",
     "syscall",
     "mov rbx, rdx",
@@ -939,7 +967,8 @@ code!(
 #[test]
 fn only_a_late_library_goes() {
     let does = [Does::Table, Does::Raw(gives_images_back())];
-    ends_with(&does, 0, "an image that was there from the start")
+    let own = program(&[("KERNEL32.dll", &NAMES)], &does).file();
+    files_end_both_ways(files(own), 0, "an image that was there from the start")
 }
 
 // 1,000 times: takes 70,001 bytes for an image, writes to its first and its last page, and gives it back. Then it asks how much memory is free, and does all of that once more. It ends with 0 if
@@ -977,6 +1006,8 @@ code!(
     "6: mov r10d, 70001",
     // Anywhere.
     "xor edx, edx",
+    // For a library.
+    "xor r8d, r8d",
     "mov eax, 98",
     "syscall",
     "mov rbx, rdx",
@@ -2182,7 +2213,7 @@ fn a_file_that_is_too_long_isnt_read() {
     for (name, file) in [("app/large.dll", large.file()), ("app/long.dll", long)] {
         files.file(name, file).expect("a name")
     }
-    files_end_with(files, 0, "what went wrong")
+    files_end_both_ways(files, 0, "what went wrong")
 }
 
 // Which libraries it has: as many as it needs room for, then with the longest length that can be said, then with `late.dll`, and after that has gone. It ends with 77, or with the number of

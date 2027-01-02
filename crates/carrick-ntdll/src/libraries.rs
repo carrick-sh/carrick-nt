@@ -26,7 +26,7 @@ use crate::{
 use alloc::vec::Vec;
 use carrick_nt_abi::{
     FileFacts, FunctionTable, GuestVa, IoStatusBlock, LeftForLibraries, LoadedImage, NtHandle,
-    NtStatus, Numbers, UnicodeString, Win32Error,
+    NtStatus, Numbers, UnicodeString, WhoseImage, Win32Error,
 };
 use carrick_nt_user::{
     in_folder, is_a_set,
@@ -893,7 +893,7 @@ impl Room {
                 NtStatus::STATUS_SUCCESS => Ok(at),
                 why => Err(why),
             },
-            Of::Library => take_image(bytes, GuestVa::NULL),
+            Of::Library => take_image(bytes, GuestVa::NULL, WhoseImage::ALibrarys),
         };
         let at = taken.map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
         Ok(Room { at, len, of })
