@@ -43,15 +43,19 @@ mod bytes;
 #[cfg(test)]
 mod lists;
 mod made;
+pub(crate) mod news;
 mod renamed;
 mod sets;
 #[cfg(test)]
 mod tests;
+mod watched;
 pub(crate) use asked::create;
 use bytes::{Place, Position};
 pub(crate) use bytes::{flush, moves, read, said_place, write};
 pub(crate) use made::{Folders, TheFolder, WHOSE};
 use made::{InMemory, Way, number, us};
+pub(crate) use watched::Asked;
+use watched::{Later, Listens};
 
 /// So many names are looked at before others get a turn, however many folders they are in.
 const IN_ONE_STRETCH: u32 = 100;
@@ -132,6 +136,8 @@ pub(crate) struct File<S: Sys> {
     handles: Locked<Handles, ObjectL, S>,
     /// The times that its handles leave alone, whatever they do. Another open of the same file has its own.
     keeps: Locked<Keep, ObjectL, S>,
+    /// For a folder whose news somebody reads.
+    listens: Locked<Later<Ref<Listens<S>>>, ObjectL, S>,
     /// By which entry of its folder it was opened. `None` in an image, and for the root of a tree.
     entry: Option<NameEntry>,
     session: Ref<Session<S>>,
@@ -191,6 +197,9 @@ impl<S: Sys> File<S> {
         self.handles.with(at, |its, _| its.open = Some(open))
     }
     fn closes(&self, at: &mut At<'_, Drain>) {
+        if self.goes_on() {
+            self.listens_no_more(at)
+        }
         if let Some(open) = self.handles.with(at, |its, _| its.open.take()) {
             let stamps = made::a_name_goes(self.kernel.now().wall);
             self.session.closes(at, &self.node, open, stamps)
@@ -709,12 +718,13 @@ pub(crate) fn asked<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let all: [(NtServiceId, Answers<S>); 5] = [
+    let all: [(NtServiceId, Answers<S>); 6] = [
         (NtServiceId::TellsFacts, tell),
         (NtServiceId::NtSetInformationFile, sets::sets),
         (NtServiceId::ListsFolder, list),
         (NtServiceId::KeepsFolder, keep_folder),
         (NtServiceId::TellsFolder, tell_folder),
+        (NtServiceId::NtNotifyChangeDirectoryFile, watched::watch),
     ];
     let its = all.into_iter().find(|(its, _)| *its == which);
     let (_, answers) = its.ok_or(Early::Unwritten)?;

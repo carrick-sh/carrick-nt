@@ -352,6 +352,7 @@ pub(super) fn new_file<S: Sys>(
             open: None,
         }),
         keeps: Locked::new(Keep(Keeps::default())),
+        listens: Locked::new(Later::NONE),
         entry: its.entry,
         session: session.clone(),
         kernel: cx.kernel(),

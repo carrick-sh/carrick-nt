@@ -33,7 +33,7 @@ pub trait Watching: Sized {
     type Pieces: Default;
     /// The last one.
     fn puts(all: &mut Self::Pieces, piece: Self::Piece);
-    /// These come before all that are there.
+    /// These come before all that are there. Nobody has called this for `all` since it was empty.
     fn puts_before(all: &mut Self::Pieces, first: Self::Pieces);
 }
 /// What one record says to this watch. It's made without a lock.
@@ -84,19 +84,17 @@ impl<K: Watching> Behind<K> {
 }
 /// What a read finds.
 pub enum Asks<K: Watching> {
-    /// It's over, and its door isn't needed.
-    IsOver(End<K>, Behind<K>),
-    /// Its door will open.
-    Waits,
+    /// It's in the watch, and whoever asked goes to its door. If there was something for it, that opens with this, and [`Watch::is_over`] has the end.
+    Begins(Behind<K>),
     /// A read waits already, and nobody gets in line behind it.
     SomebodyWaits(Behind<K>),
 }
-/// The watch and its lock.
-pub trait HasWatch {
+/// The watch and its lock. Whoever has the table may take it, but never both at once.
+pub trait HasWatch<T> {
     /// Of which kind.
     type Kind: Watching;
     /// In one hold.
-    fn with<R>(&mut self, run: impl FnOnce(&mut Watch<Self::Kind>) -> R) -> R;
+    fn with<R>(&self, by: &mut T, run: impl FnOnce(&mut Watch<Self::Kind>) -> R) -> R;
 }
 impl<K: Watching> Watch<K> {
     /// With the first read, which says how much is [kept](Kept::new).
@@ -120,7 +118,7 @@ impl<K: Watching> Watch<K> {
     fn at(&self) -> Option<Looks> {
         self.reader.as_ref().map(Reader::at)
     }
-    /// A read with so much room. In this one hold it finds something, or waits.
+    /// A read with so much room. In this one hold it finds something, or waits. Either way it's [over](Self::is_over) at its door, so a read that is taken back at once loses nothing either.
     ///
     /// Only one waits at a time.
     pub fn asks(&mut self, watches: Watches, room: UserLength, door: K::Door) -> Asks<K> {
@@ -128,13 +126,14 @@ impl<K: Watching> Watch<K> {
         if !matches!(self.read, Read::Nobody) {
             return Asks::SomebodyWaits(behind);
         }
+        self.watches = watches;
         if self.has_gone {
             if wrong!(ADoorGoesInTheHold) {
                 behind.0 = None
             }
-            return Asks::IsOver(End::without(ReadEnds::TheFolderGoes), behind);
+            self.read = Read::IsOver(End::without(ReadEnds::TheFolderGoes));
+            return Asks::Begins(behind);
         }
-        self.watches = watches;
         if let Some(how) = self.kept.is_read(room) {
             let mut end = End::without(how);
             match how {
@@ -145,12 +144,13 @@ impl<K: Watching> Watch<K> {
                 | ReadEnds::Closed
                 | ReadEnds::TheFolderGoes => behind.1 = take(&mut self.news),
             }
-            return Asks::IsOver(end, behind);
+            self.read = Read::IsOver(end);
+            return Asks::Begins(behind);
         }
-        if let Behind(Some(door), _) = behind {
+        if let Some(door) = behind.0.take() {
             self.read = Read::Waits(door, room)
         }
-        Asks::Waits
+        Asks::Begins(behind)
     }
     /// Whoever waited is here. `Some` says why it's over, if that isn't the door: the read is taken back, or the last handle has gone. Also if nobody will tell the program, because that has gone.
     ///
@@ -173,11 +173,11 @@ impl<K: Watching> Watch<K> {
             if !is_lost && self.kept.comes_back(end.how) {
                 K::puts_before(&mut self.news, end.news)
             } else {
-                behind.1 = end.news;
                 if !is_lost {
                     // All are lost then, and not only these.
-                    K::puts_before(&mut behind.1, take(&mut self.news))
+                    behind.1 = take(&mut self.news)
                 }
+                K::puts_before(&mut behind.1, end.news)
             }
         }
         (End::without(how), behind)
@@ -253,25 +253,25 @@ impl<K: Watching> Watch<K> {
 ///
 /// **Whoever brings them waits for nobody,** and only the watch's lock is between them and the other program. If their own program is ended meanwhile, they go on to the end all the same: they have no memory then,
 /// so the other one hears that something is lost. A door that is out of the watch is opened on every way from there.
-pub fn brings<H: HasWatch, T: Table>(
-    watch: &mut H,
+pub fn brings<H: HasWatch<T>, T: Table>(
+    watch: &H,
     table: &mut T,
     its: Written,
-    mut spells: impl FnMut(&<T::Lists as news::Tells>::Tale, Watches) -> Spelt<H::Kind>,
+    mut spells: impl FnMut(&mut T, &<T::Lists as news::Tells>::Tale, Watches) -> Spelt<H::Kind>,
 ) {
     loop {
-        let (at, watches) = watch.with(|its| (its.at(), its.watches));
+        let (at, watches) = watch.with(table, |its| (its.at(), its.watches));
         let Some((heard, next)) = at.and_then(|at| at.looks(table, its)) else {
             return;
         };
         let spelt = match heard {
             None => Spelt::These([const { None }; IN_A_RECORD]),
-            Some(Heard::This(tale)) => spells(&tale, watches),
+            Some(Heard::This(tale)) => spells(table, &tale, watches),
             Some(Heard::SomeAreLost) => Spelt::SomeAreLost,
         };
         #[cfg(carrick_planted)]
         let has_no_memory = matches!(spelt, Spelt::SomeAreLost);
-        let behind = watch.with(|its| {
+        let behind = watch.with(table, |its| {
             // Otherwise somebody else has brought them, or the last handle has gone.
             if its.at() == at || wrong!(NewsComeTwice) {
                 Ok(its.comes(next, spelt))

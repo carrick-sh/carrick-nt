@@ -23,6 +23,15 @@ impl Amount {
     pub(crate) const fn of(records: u32) -> Amount {
         Amount(records as u64)
     }
+    /// What a program has chosen the length of: one for each KiB that it has begun, and one if it's empty.
+    ///
+    /// Bare: a count of bytes.
+    pub(crate) fn of_bytes(bytes: usize) -> Amount {
+        if wrong!(LongNewsAreOneRecord) {
+            return Amount::ONE;
+        }
+        Amount(bytes.div_ceil(1024).max(1) as u64)
+    }
 }
 /// There are as many as there may be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -2,7 +2,7 @@
 //!
 //! **Two locks, always in this order:** the tree's, which owns files and names, and then the table's. Whoever has the table takes no other lock. Nobody waits: a yes or a no comes at once.
 //!
-//! **A look runs in the very hold in which the tree makes its change,** and takes the table once in that. So whatever it says is still so when the tree goes on. It looks up a few records by their
+//! **A look runs in the very hold in which the tree makes its change,** and takes the table once in that, and a second time if somebody [watches](news) a folder and there is something to tell. So whatever it says is still so when the tree goes on. It looks up a few records by their
 //! numbers and walks along nothing, and it takes no memory: the room for new records is there before. Records that go are dropped after the hold. A hold
 //! may take 1,400 steps with as many opens as there may be, and a test in `carrick-guest-nt` counts them on the kernel's own lists.
 //!
@@ -261,6 +261,10 @@ impl Stands {
             }
             Stands::Walks(Walker(name)) => Ok(Some(*name)),
         }
+    }
+    /// The folder's name, for whoever tells of something in it. `None` at the top.
+    pub fn is_in(&self, table: &mut impl Table) -> Result<Option<TheName>, NtStatus> {
+        table.with(|all| self.folder(all))
     }
     /// The look of somebody who goes on to what has this name in the folder. After a no everybody stands where they stood.
     pub fn goes_on<L: Lists>(

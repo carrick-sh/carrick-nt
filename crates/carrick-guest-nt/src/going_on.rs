@@ -26,6 +26,8 @@ pub(crate) enum Does {
     Writes,
     /// `ConnectNamedPipe`: a read of 0 bytes at a server's door, where nobody ever writes. It's over as soon as nobody can any more, because somebody has come.
     Meets,
+    /// A read of news of a folder, at a door like that one. What comes of it only the folder's watch knows.
+    Watches,
 }
 /// Where the program has its `OVERLAPPED`. It names the operation for the program, which may give two of them the same one.
 ///
@@ -53,8 +55,9 @@ impl Answer {
                 let (status, bytes) = (NtStatus::STATUS_SUCCESS, how.bytes);
                 return Answer { status, bytes };
             }
-            (Why::NobodyIsThere, Does::Meets) => NtStatus::STATUS_SUCCESS,
-            (Why::NobodyIsThere, _) | (Why::TheLastHandleHasGone, Does::Reads | Does::Meets) => {
+            (Why::NobodyIsThere, Does::Meets | Does::Watches) => NtStatus::STATUS_SUCCESS,
+            (Why::NobodyIsThere, _)
+            | (Why::TheLastHandleHasGone, Does::Reads | Does::Meets | Does::Watches) => {
                 NtStatus::STATUS_PIPE_BROKEN
             }
             (Why::Cancelled, _) | (Why::TheLastHandleHasGone, Does::Writes) => {
@@ -82,6 +85,8 @@ impl Said {
     /// any other.
     fn of(does: Does, how: HowItEnds) -> Said {
         match (how.why, does) {
+            // `ReadDirectoryChangesW` says yes to both, and the program looks into its record (`folder_changes.json`).
+            (_, Does::Watches) => Said::GoesOn,
             (Why::Done, _) => Said::Yes,
             (Why::Cancelled, _) if wrong!(ACancelledCallTellsNobody) => {
                 Said::No(NtStatus::STATUS_CANCELLED)
@@ -230,7 +235,7 @@ pub(crate) struct Has<K: Kinds> {
     said: Option<Said>,
     /// An end that waits for its call.
     #[cfg(carrick_planted)]
-    left: Option<HowItEnds>,
+    left: Option<(HowItEnds, Option<Answer>)>,
     #[cfg(carrick_planted)]
     call_is_back: bool,
 }
@@ -328,11 +333,11 @@ pub(crate) fn begins<K: Kinds, C: Calls<K>>(
         return Err(why);
     }
     #[cfg(carrick_planted)]
-    if let Some(how) = call.has(&told.has, |has| {
+    if let Some((how, answer)) = call.has(&told.has, |has| {
         has.call_is_back = true;
         has.left.take()
     }) {
-        tells(call, told, how, By::Another)
+        tells(call, told, (how, answer), By::Another)
     }
     let said = call.has(&told.has, |has| has.said.take());
     Ok(said.unwrap_or(Said::GoesOn))
@@ -355,21 +360,34 @@ enum By {
     ItsCall,
     Another,
 }
-/// The operation is over. Whoever has found that comes here, once, and has no lock.
-pub(crate) fn ends<K: Kinds>(by: &mut impl Tells<K>, told: &Told<K>, how: HowItEnds) {
+/// The operation is over. Whoever has found that comes here, once, and has no lock. `answer` is there if the core can't know what has come of it.
+pub(crate) fn ends<K: Kinds>(
+    by: &mut impl Tells<K>,
+    told: &Told<K>,
+    how: HowItEnds,
+    answer: Option<Answer>,
+) {
     let who = if by.is_its_call(told.by) {
         By::ItsCall
     } else {
         By::Another
     };
-    tells(by, told, how, who)
+    tells(by, told, (how, answer), who)
 }
-fn tells<K: Kinds>(by: &mut impl Tells<K>, told: &Told<K>, how: HowItEnds, who: By) {
-    let (said, answer) = (Said::of(told.does, how), Answer::of(told.does, how));
+fn tells<K: Kinds>(
+    by: &mut impl Tells<K>,
+    told: &Told<K>,
+    (how, answer): (HowItEnds, Option<Answer>),
+    who: By,
+) {
+    #[cfg(carrick_planted)]
+    let its = (how, answer);
+    let said = Said::of(told.does, how);
+    let answer = answer.unwrap_or_else(|| Answer::of(told.does, how));
     let rest = by.has(&told.has, |has| {
         #[cfg(carrick_planted)]
         if wrong!(AnEndWaitsForItsCall) && who == By::Another && !has.call_is_back {
-            has.left = Some(how);
+            has.left = Some(its);
             return None;
         }
         if who == By::ItsCall || wrong!(ACallTellsItOnceMore) {

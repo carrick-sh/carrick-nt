@@ -345,14 +345,15 @@ impl World {
     fn go_up_as_far(&self, written: Option<Written>, mut names: usize) {
         let Some(written) = written else { return };
         let above = Cell::new(ROOT);
-        let called = |of: TheName| {
-            let tree = self.tree.lock().expect("nobody fails");
-            let its = tree.all.iter().find(|it| it.name == of);
+        // Whoever climbs looks at the whole way once, before the first step. All of its folders keep their names until the news are up.
+        let way: Vec<There> = self.tree.lock().expect("nobody fails").all.clone();
+        let called = |_: &mut Ours<'_>, of: TheName| {
+            let its = way.iter().find(|it| it.name == of);
             above.set(its.map_or(ROOT, |it| it.folder));
             names = names.checked_sub(1)?;
             its.map(|it| it.called)
         };
-        let room = || self.room_in(above.get());
+        let room = |_: &mut Ours<'_>| self.room_in(above.get());
         news::goes_up(
             &mut Ours(self),
             written,
@@ -1990,6 +1991,8 @@ fn no_more_watch_than_may() {
     builder.check(|| {
         let world = World::new();
         let folder = opens_in(&world, ROOT, 'D').expect("it's free");
+        let is_watched = || news::anybody_watches(&mut Ours(&world));
+        assert!(!is_watched(), "nobody has begun yet");
         let full = |of, whole, most: u32| {
             let all: Result<Vec<AWatch>, _> = (0..most).map(|_| world.watches(of, whole)).collect();
             let mut all = all.expect("there is room");
@@ -2007,8 +2010,10 @@ fn no_more_watch_than_may() {
         let said = world.watches(D, Whole::Yes).err();
         assert!(said.is_some(), "one more than may be watches");
         for watch in near.into_iter().chain(all) {
+            assert!(is_watched(), "some are left");
             watch.closes(&mut Ours(&world))
         }
+        assert!(!is_watched(), "all have ended");
         world.closes(folder);
         world.is_empty()
     })

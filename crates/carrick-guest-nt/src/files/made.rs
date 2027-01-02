@@ -8,7 +8,11 @@
 //! same name, one makes it and the other one finds it, with whoever has it open already. The tree's own lock is outside of the table's, always.
 //!
 //! **A name goes with a handle** ([`Session::closes`]). Until then it stays as it is, and where it is. Whoever builds renames reads [`At::ByItsNumber`] first.
-use super::{asked::there_is, *};
+use super::{
+    asked::there_is,
+    news::{Ready, tells},
+    *,
+};
 use crate::{
     load::refused,
     nt::{Nt, NtProcess},
@@ -24,7 +28,9 @@ use carrick_nt_abi::{FileLen, OpenOptions};
 use carrick_nt_payload::{IN_MEMORY, Kept, Room};
 use carrick_nt_user::{
     FileDone, NewNames,
-    changes::{Event, Keeps as TimesKept, Moments, What, new_marks, touches, written_over},
+    changes::{
+        Event, Happens, Keeps as TimesKept, Moments, What, new_marks, touches, written_over,
+    },
     first_letter,
     open_names::{is_emptied, may_open},
 };
@@ -52,6 +58,10 @@ pub(super) enum Way {
     Up,
 }
 impl<S: Sys> InMemory<S> {
+    /// Whether that is the folder itself.
+    pub(super) fn is_the_root(&self, node: &Node<S>) -> bool {
+        node.same(&self.root)
+    }
     /// What is really at this place.
     pub(super) fn goes(&self, way: Way, node: &mut Node<S>) {
         let (from, to) = match way {
@@ -518,6 +528,14 @@ where
     let session = &me.process.session;
     #[cfg(carrick_planted)]
     let mut late = None;
+    let what = match wants.kind {
+        Kind::Folder => What::EmptyFolder,
+        Kind::File | Kind::Link | Kind::Special => What::File,
+    };
+    let happens = Happens::Comes(what);
+    let may_come = units.filter(|_| wants.asked.may_make());
+    let mut ready = may_come.and_then(|units| Ready::of(cx, me, &above.stands, (happens, units)));
+    let mut written = None;
     let Question { opening, found } = question;
     let mut look = |at: &mut At<'_, _>, seen: Seen<'_>| {
         let meets = meets(&seen);
@@ -536,7 +554,11 @@ where
             late = Some(meets);
             return Ok(());
         }
-        let let_in = opening.looks(&mut session.table(at), meets, &above.stands);
+        let table = &mut session.table(at);
+        let let_in = opening.looks(table, meets, &above.stands);
+        if let_in.is_ok() && (seen.new.is_some() || wrong!(AnOpenIsToldAsNew)) {
+            written = ready.take().and_then(|ready| ready.into_log(table))
+        }
         let_in.map_err(|_| Refused)
     };
     let node = asks_about(cx, me.stops(), &above.node, (units, wants), &mut look)?;
@@ -549,6 +571,10 @@ where
         let _ = opening.looks(&mut session.table(&mut cx.at), meets, &above.stands);
     }
     let open = opening.done(&mut session.table(&mut cx.at));
+    // All folders above keep their names from here on, because something in them is open.
+    if let Some(written) = written {
+        tells(cx, me, &above.node, written)
+    }
     // A no of either look is an error already, and after two yeses the tree gives what it has shown.
     let damaged = NtStatus::STATUS_FILE_CORRUPT_ERROR;
     let open = open.ok_or(damaged)??;

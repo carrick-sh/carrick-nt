@@ -177,7 +177,11 @@ pub(crate) struct Processes {
 }
 impl Processes {
     pub(crate) fn of<X: Shared>(cpus: u32) -> Processes {
-        let host = boot_with(cpus, 32 << 20, |record, cpu| {
+        Self::with_memory::<X>(cpus, 32)
+    }
+    /// Bare: so many MiB.
+    pub(crate) fn with_memory<X: Shared>(cpus: u32, memory: u64) -> Processes {
+        let host = boot_with(cpus, memory << 20, |record, cpu| {
             run::<FakeCpu>(record, cpu, |kinds, at| {
                 let kind = Kind {
                     roles: Pool::new::<S>(),
