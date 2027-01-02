@@ -20,6 +20,8 @@ carrick_wire::mistakes! {
     TheFirstPointDivides => ["carrick-nt-user the_last_point_divides" says "it stands before the last point"];
     /// A library sends a program on to one that sends it on again.
     OnceIsEnough => ["carrick-nt-user a_program_is_sent_on" says "it's sent on 16 times"];
+    /// A library sends a program on, and the program is told that the first one lacks the function.
+    TheFirstOneLacksIt => ["carrick-nt-user the_last_one_that_was_asked_lacks_it" says "the one that was asked last"];
     /// A text has as many letters as there is room for, and its zero is written behind that.
     TheZeroNeedsNoRoom => ["carrick-nt-user a_text_needs_room_for_its_zero" says "with its zero"];
     /// A path that only begins like the folder is a path into it.

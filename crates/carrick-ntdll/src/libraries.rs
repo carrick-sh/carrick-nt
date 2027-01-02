@@ -37,8 +37,8 @@ use carrick_nt_user::{
         pin, seen, takes_over, up, Born, By, Count, Counted, For, Next, Reads, Stage, Table, Who,
         MOST,
     },
-    means, socket_function, Called, Ends, Hears, Image, LateData, Library, LooksFor, Reason, Rva,
-    SaidAs, Shared64, SmallLock, Whose, Word, BEHIND_THE_SETS, SYSTEM_FOLDER,
+    means, socket_function, Called, Ends, Hears, Image, LateData, Library, LooksFor, Nowhere,
+    Reason, Rva, SaidAs, Shared64, SmallLock, Whose, Word, BEHIND_THE_SETS, SYSTEM_FOLDER,
 };
 use carrick_pe_loader::{
     count_exports, file_name, library_heads, parse_named_libraries, ExportProvider, ImportError,
@@ -611,16 +611,27 @@ impl<'a> Which<'a> {
 }
 fn looks_in<'a>(
     its: &'a LoadedImage,
-    wanted: Called<'_>,
+    wanted: Called<'a>,
     which: Which<'a>,
 ) -> Result<GuestVa, Win32Error> {
+    looks_everywhere(its, wanted, which).map_err(|no| no.why)
+}
+/// The same, and if it's nowhere, who was asked last.
+fn looks_everywhere<'a>(
+    its: &'a LoadedImage,
+    wanted: Called<'a>,
+    which: Which<'a>,
+) -> Result<GuestVa, Nowhere<'a>> {
     let other = |name: &[u8]| {
         let its = named(core::str::from_utf8(name).ok()?, which)?;
         Some((its, offers(its)))
     };
-    let (its, Rva(at)) = offers(its).follows(its, wanted, other)?;
+    let (its, Rva(at)) = offers(its).looks(its, wanted, other)?;
     let place = its.base.checked_add(at.into());
-    place.ok_or(Win32Error::PROC_NOT_FOUND)
+    place.ok_or(Nowhere {
+        why: Win32Error::PROC_NOT_FOUND,
+        sent_to: None,
+    })
 }
 /// The library that a file means with this name.
 fn named<'a>(name: &str, which: Which<'a>) -> Option<&'a LoadedImage> {
@@ -676,30 +687,51 @@ impl ExportProvider for Finds<'_> {
                 known.map_or(Called::Number(number), |name| Called::Name(name.as_bytes()))
             }
         };
-        let found = its.map(|its| looks_in(its, wanted, self.which));
+        // Nobody starts without it. Only the number of the error goes on to the program.
+        let stops = ImportError::OrdinalNotFound {
+            dll: Default::default(),
+            ordinal: 0,
+        };
+        let sent_to = match its.map(|its| looks_everywhere(its, wanted, self.which)) {
+            Some(Ok(at)) => return Ok(VirtualAddress::new(at.as_u64())),
+            Some(Err(no)) => no.sent_to,
+            None => None,
+        };
+        let Some(missing) = self.missing else {
+            return Err(stops);
+        };
+        // What goes wrong there is always the memory for one more.
+        let no_room = |_| ImportError::TooManyImports {
+            limit: Limit::Imports.most(),
+        };
         // Ours have other numbers than Windows' own. So nobody would know which function that is, and the program doesn't start.
-        let is_a_number_of_ours = || {
+        let is_a_number_of_ours = |its: Option<&LoadedImage>, wanted| {
             let is_ours = its.is_some_and(|its| its.numbers == Numbers::OURS);
             is_ours && matches!(wanted, Called::Number(_))
         };
-        let missing = self.missing.filter(|_| !is_a_number_of_ours());
-        match (found, missing) {
-            (Some(Ok(at)), _) => Ok(VirtualAddress::new(at.as_u64())),
-            // It's sent on to a library that no file names. That stops the start too.
-            (Some(Err(Win32Error::MOD_NOT_FOUND)), _) | (_, None) => {
-                // Only the number of the error goes on to the program.
-                Err(ImportError::OrdinalNotFound {
-                    dll: Default::default(),
-                    ordinal: 0,
-                })
+        let Some((library, last)) = sent_to else {
+            if is_a_number_of_ours(its, wanted) {
+                return Err(stops);
             }
-            (None | Some(Err(_)), Some(missing)) => {
-                // What goes wrong here is always the memory for one more.
-                let no_room = |_| ImportError::TooManyImports {
-                    limit: Limit::Imports.most(),
-                };
-                missing.page(dll, symbol).map_err(no_room)
+            return missing.page(dll, symbol).map_err(no_room);
+        };
+        // That library has sent it on, so the last one lacks it. The host says the same (`OrMissing`).
+        let Ok(library) = core::str::from_utf8(library) else {
+            return Err(stops);
+        };
+        let its = named(library, self.which);
+        let library = file_name(library);
+        // No file names that library, so nobody has looked for it.
+        let is_unknown = its.is_none() && !missing.has_library(&library);
+        let last_symbol = match last {
+            Called::Name(name) => core::str::from_utf8(name).ok().map(ImportSymbolRef::Named),
+            Called::Number(number) => Some(ImportSymbolRef::Ordinal(number)),
+        };
+        match last_symbol {
+            Some(last_symbol) if !is_unknown && !is_a_number_of_ours(its, last) => {
+                missing.page(&library, last_symbol).map_err(no_room)
             }
+            _ => Err(stops),
         }
     }
 }

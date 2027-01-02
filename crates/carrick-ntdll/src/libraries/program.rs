@@ -1,5 +1,5 @@
-//! A program whose own first thread reads its file. Another program has started it, and has looked at no more than the file's heads. So here all of it is looked at anew, and what is wrong is how the program
-//! ends, as on Windows (`other_files.json`).
+//! **How every program begins:** its own first thread reads its file. Whoever has started it has looked at that before: another program only at the heads, and the host at all of it. Here all of it is looked at anew, and what
+//! is wrong is how the program ends, as on Windows (`other_files.json`).
 //!
 //! **Order:** the file goes into its place, and its handle goes. Then the list of images can't be written to any more, and the thread moves from a short stack to its own. Nothing of the program's has run until then.
 //!
@@ -10,7 +10,7 @@ use crate::{
     threads::{block, program_begins},
 };
 use carrick_nt_abi::{AboveStacks, DataNumber, HearingFile, OurParameters, WhoseImage};
-use carrick_nt_user::{AboveStack, Words};
+use carrick_nt_user::{AboveStack, ItsStack, Words};
 use carrick_pe_loader::{can_move, program_heads};
 use core::arch::naked_asm;
 
@@ -59,9 +59,14 @@ unsafe fn reads(file: NtHandle, may_lack: u64) -> Result<Ready, NtStatus> {
     let data = own_data(&plan, &mut lies)?;
     protects(&plan)?;
     hides_holes(&plan)?;
-    let stack = its_stack(heads.optional.size_of_stack_reserve, data.as_ref());
-    let (stack_len, above_stacks) = stack.ok_or(NtStatus::STATUS_NO_MEMORY)?;
-    (*ours).stack_len = stack_len;
+    let above_stacks = data.as_ref().map_or(AboveStacks::default(), |its| its.1);
+    let stack = ItsStack::new(
+        heads.optional.size_of_stack_reserve,
+        above_stacks.takes,
+        (*ours).base.longest_stack,
+    );
+    let stack = stack.ok_or(NtStatus::STATUS_NO_MEMORY)?;
+    (*ours).stack_len = stack.len;
     (*ours).above_stacks = above_stacks;
     // The first number for data of their own is behind the program's, and that is known by now.
     those.join(missing.as_ref())?;
@@ -71,11 +76,7 @@ unsafe fn reads(file: NtHandle, may_lack: u64) -> Result<Ready, NtStatus> {
     knows(ours, image(&heads, &lies), data)?;
     those.publish()?;
     lies.stays();
-    ready(
-        GuestVa::new(plan.entry_point.as_u64()),
-        stack_len,
-        above_stacks,
-    )
+    ready(GuestVa::new(plan.entry_point.as_u64()), stack)
 }
 /// What nobody has is known now, and nothing of the program's has run.
 #[inline(never)]
@@ -219,15 +220,6 @@ unsafe extern "system" fn carrick_look_at_program(file: NtHandle) -> Win32Error 
     };
     looks().err().unwrap_or(Win32Error::NONE)
 }
-/// How long the file wants its stacks, and what comes above each. `None` if nobody can have so much.
-fn its_stack(wants: u64, data: Option<&(HearingFile, AboveStacks)>) -> Option<(u64, AboveStacks)> {
-    let above = data.map_or(AboveStacks::default(), |its| its.1);
-    let len = wants.max(1).checked_next_multiple_of(STEP)?;
-    // SAFETY: nobody else knows of it yet.
-    let longest = unsafe { (*our_parameters()).base.longest_stack };
-    let fits = len.checked_add(above.takes)? <= longest;
-    fits.then_some((len, above))
-}
 /// Our other functions find the program in the list of images, and who hears of something. From now on nobody changes those pages.
 unsafe fn knows(
     ours: *mut OurParameters,
@@ -244,7 +236,7 @@ unsafe fn knows(
 }
 /// The program's own stack, as long as its file says, with the thread's data above it and the place below that nobody may touch. A program that asks where its stack begins hears just that, and Go's do
 /// (`runtime/os_windows.go`, BSD licence). The thread's block says so too from now on.
-unsafe fn ready(entry: GuestVa, stack_len: u64, above: AboveStacks) -> Result<Ready, NtStatus> {
+unsafe fn ready(entry: GuestVa, stack: ItsStack) -> Result<Ready, NtStatus> {
     const RESERVE: u32 = 0x2000;
     const COMMIT: u32 = 0x1000;
     /// A return address, and above that 32 bytes that are the function's own to use ("x64 calling convention").
@@ -254,14 +246,14 @@ unsafe fn ready(entry: GuestVa, stack_len: u64, above: AboveStacks) -> Result<Re
     let mut at = GuestVa::NULL;
     for (place, len, how, its) in [
         (below, STEP, RESERVE, NOBODY),
-        (limit, stack_len + above.takes, RESERVE | COMMIT, WRITES),
+        (limit, stack.with_data, RESERVE | COMMIT, WRITES),
     ] {
         match carrick_allocate(place, len, how, its, &mut at) {
             NtStatus::STATUS_SUCCESS => {}
             why => return Err(why),
         }
     }
-    let base = limit.as_u64() + stack_len;
+    let base = limit.as_u64() + stack.len;
     let old = core::mem::replace(&mut (*block()).stack_limit, limit);
     (*block()).stack_base = GuestVa::new(base);
     let sp = GuestVa::new(base - AS_AFTER_A_CALL);

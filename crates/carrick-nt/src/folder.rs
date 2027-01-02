@@ -1,7 +1,7 @@
 //! Files that go along with a program. It finds them on its drive `C:`, and can only read them. Beside them there can be one folder in memory, in which it makes its own.
 use crate::BadProgram;
 use carrick_arch::PAGE;
-use carrick_nt_payload::{DRIVE, IN_MEMORY, Kept, MayLack, PROGRAM, Room};
+use carrick_nt_payload::{DRIVE, FIRST, IN_MEMORY, Kept, MayLack, PROGRAM, Room};
 use carrick_nt_user::{LONGEST_PATH, Spot, WholePath, is_a_name, large_name, names_no_folder};
 use carrick_wire::{
     WallTime, bytes_of,
@@ -13,6 +13,7 @@ use std::{
     error::Error,
     fmt,
     io::{Seek, SeekFrom, Write},
+    ptr,
 };
 
 /// A folder and all that is in it: what a program finds in `C:\`.
@@ -231,7 +232,7 @@ enum What<'a> {
     Programs(&'a [u8], MayLack),
     Folder(&'a Folder),
     InMemory(Room),
-    /// [`What::Programs`] is there too, where no path of a program leads.
+    /// [`What::Programs`] is there too, and the first program's file, where no path of a program leads.
     Root,
 }
 impl<'a> What<'a> {
@@ -248,12 +249,15 @@ struct Node<'a> {
     above: NodeNr,
     own: Option<NameNr>,
 }
-/// Writes an image with a program's own bytes in [`PROGRAM`], and what is in `files` in the folder [`DRIVE`]. The core knows the format, and so does
+/// Writes an image with what every program begins with in [`PROGRAM`], the first program's file in [`FIRST`], and what is in `files` in the folder [`DRIVE`]. The core knows the format, and so does
 /// the kernel's side: neither knows what a program for Windows is.
 ///
-/// Bare: what is in the program's file.
+/// **If the first program's file is one of `files`, its bytes are there once,** and both names lead to them.
+///
+/// Bare: what is in those two files.
 pub(crate) fn pack(
     (program, may_lack): (&[u8], MayLack),
+    first: Option<&[u8]>,
     files: &Folder,
     into: &mut (impl Write + Seek),
 ) -> Result<u64, BadProgram> {
@@ -262,6 +266,8 @@ pub(crate) fn pack(
     let mut names = Vec::new();
     let mut text = Vec::new();
     let mut data = 0u64;
+    // Where the first program's bytes are.
+    let mut firsts = None;
     let mut waiting = VecDeque::from([Node {
         what: What::Root,
         above: NodeNr::ROOT,
@@ -274,13 +280,17 @@ pub(crate) fn pack(
     while let Some(node) = waiting.pop_front() {
         let nr = here.ok_or_else(too_large)?;
         here = nr.next();
-        let first = next_name;
+        let first_name = next_name;
         let mut inside: Vec<(&str, What<'_>)> = match node.what {
             What::File(_) | What::Programs(..) | What::InMemory(_) => Vec::new(),
-            What::Root => vec![
-                (DRIVE, What::Folder(files)),
-                (PROGRAM, What::Programs(program, may_lack)),
-            ],
+            What::Root => {
+                let all = [
+                    Some((DRIVE, What::Folder(files))),
+                    first.map(|bytes| (FIRST, What::File(bytes))),
+                    Some((PROGRAM, What::Programs(program, may_lack))),
+                ];
+                all.into_iter().flatten().collect()
+            }
             What::Folder(its) => {
                 let all = its.all.values().map(|(name, what)| match what {
                     Entry::File(bytes) => (&**name, What::File(bytes)),
@@ -307,13 +317,22 @@ pub(crate) fn pack(
             next_name = next_name.next().ok_or_else(too_large)?;
         }
         let many = u32::try_from(inside.len()).map_err(|_| too_large())?;
-        let from = data;
-        if let Some(bytes) = node.what.bytes() {
+        let mut from = data;
+        let is_first = |bytes: &[u8]| first.is_some_and(|first| ptr::eq(first, bytes));
+        let its = node.what.bytes();
+        if let Some(at) =
+            firsts.filter(|_| its.is_some_and(is_first) && !wrong!(TheFirstFileIsThereTwice))
+        {
+            from = at
+        } else if let Some(bytes) = its {
+            if is_first(bytes) {
+                firsts = Some(from)
+            }
             let end = from.checked_add(bytes.len() as u64);
             let end = end.and_then(|end| end.checked_next_multiple_of(PAGE as u64));
             data = end.ok_or_else(too_large)?
         }
-        nodes.push((node, from, first, many, folders));
+        nodes.push((node, from, first_name, many, folders));
     }
     let sizes = Sizes {
         nodes: nodes.len().try_into().map_err(|_| too_large())?,
@@ -356,8 +375,11 @@ pub(crate) fn pack(
         into.write_all(bytes_of(&PackedName::new(at, len, node)))?
     }
     into.write_all(&text)?;
+    // Whatever is there twice has been written already.
+    let mut end = 0;
     for (node, from, ..) in &nodes {
-        if let Some(bytes) = node.what.bytes() {
+        if let Some(bytes) = node.what.bytes().filter(|_| *from >= end) {
+            end = from.saturating_add(bytes.len() as u64);
             into.seek(SeekFrom::Start(head.data_at().saturating_add(*from)))?;
             into.write_all(bytes)?
         }

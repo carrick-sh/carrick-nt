@@ -495,7 +495,7 @@ fn any_changed_byte_of_a_library_has_an_answer() {
                 let more = its.needs(&mut Gaps::default(), MORE_AT)?.all;
                 let mut libraries = Libraries::default();
                 more.iter().try_for_each(|its| libraries.found(its))?;
-                crate::layout::looks_at(&more, &libraries)
+                crate::layout::looks_at_each(&more, &libraries)
             };
             let first: Result<(), BadProgram> = answer();
             assert_eq!(answer(), first, "byte {at:#x} is {now:#x}");

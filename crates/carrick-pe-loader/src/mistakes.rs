@@ -95,7 +95,7 @@ carrick_wire::mistakes! {
     /// A section is taken for the heads because it's called so.
     ANameSaysWhatAPartIs => ["carrick-nt layout::tests::a_part_can_be_called_headers" says "a part was taken for the heads"];
     /// The program looks for its threads' data under a number that its file has there by chance.
-    TheFileSaysItsNumber => ["carrick-nt layout::tests::a_threads_own_data_lies_above_its_stack" says "another number"];
+    TheFileSaysItsNumber => ["carrick-nt layout::tests::a_file_learns_its_number" says "another number"];
     /// Whoever measures which bytes of a file the reader looks at forgets the last page of them. So a test leaves out bytes that matter.
     TheLastPageIsForgotten => ["carrick-pe-loader what_is_left_out_changes_no_answer" says "an answer depends on a byte that is left out"];
     /// A library in Windows' folder counts more than the one that the program has brought along.
@@ -115,7 +115,7 @@ carrick_wire::mistakes! {
     /// A name out of somebody's file goes to a terminal as it is, and that does what the name says.
     ANameTalksToTheTerminal => ["carrick-nt libraries::tests::a_name_is_only_a_name" says "it isn't only text"];
     /// A file has very long names, and the program says all of them.
-    ALongNameIsSaidWhole => ["carrick-nt layout::tests::last_words_are_short" says "a long name isn't cut"];
+    ALongNameIsSaidWhole => ["carrick-pe-loader gaps::tests::last_words_are_short" says "a long name isn't cut"];
     /// A program names one library in two ways, and the list has its function twice.
     AnotherSpellingIsAnotherLibrary => ["carrick-nt libraries::tests::each_function_is_there_once" says "it isn't there once"];
     /// A program lacks two functions of one library, and the list has only one of them.

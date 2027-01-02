@@ -27,4 +27,8 @@ carrick_wire::mistakes! {
     WhoHasNotBegunHearsOfTheEnd => ["carrick-nt-user who_has_begun_hears_of_the_end" says "it hasn't begun"];
     /// The last thread returns. The functions in the lists have heard of its end, and then they hear of the program's.
     AListHearsOfTheLastThreadTwice => ["carrick-nt-user only_entry_points_hear_that_nobody_is_left" says "a list hears of it too"];
+    /// Each program's stack is as long as the linker makes it by itself, whatever the file says.
+    EveryStackIsTheSame => ["carrick-nt-user a_program_says_how_long_its_stack_is" says "a stack of 0x0"];
+    /// The room for a thread's own data comes off its stack.
+    TheStackPaysForTheData => ["carrick-nt-user a_program_says_how_long_its_stack_is" says "the stack pays for the data"];
 }

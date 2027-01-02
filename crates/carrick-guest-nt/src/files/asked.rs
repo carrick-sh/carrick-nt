@@ -11,7 +11,7 @@ use crate::{
 #[cfg(carrick_planted)]
 use carrick_files::Stamps;
 use carrick_mem::TakeError;
-use carrick_nt_abi::{FileMarks, ObjectAttributes, OpenOptions};
+use carrick_nt_abi::{FileMarks, FileShares, ObjectAttributes, OpenOptions};
 #[cfg(carrick_planted)]
 use carrick_nt_user::open_names::TheFile;
 use carrick_nt_user::{FileDone, NewNames, There, changes::Leaves};
@@ -263,6 +263,57 @@ where
     };
     let handle = adds(cx, me, room, Object::File(file), along)?;
     Ok((handle, done))
+}
+/// The first program's file, where no path of a program leads, or `None` if the launch has none.
+#[inline(never)]
+fn first_of_all<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    root: &Node<S>,
+) -> Result<Option<Node<S>>, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let name = Name::new(FIRST.as_bytes()).map_err(|_| NtStatus::STATUS_FILE_CORRUPT_ERROR)?;
+    asks(cx, mine, |cx, until| {
+        root.lookup(&mut cx.at, &us(&cx.me), name, until)
+    })
+}
+/// The open itself, as of a library: nobody may write to the file meanwhile.
+pub(super) fn the_first<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    root: &Node<S>,
+) -> Result<NtHandle, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    match first_of_all(cx, me.stops(), root)? {
+        Some(node) => {
+            let room = HandleRoom::new(&mut cx.at, &me.process.session.records)?;
+            let file = opens_it(cx, me, node)?;
+            adds(cx, me, room, Object::File(file), GoesAlong::No)
+        }
+        None => Ok(NtHandle::NULL),
+    }
+}
+/// It has no handle yet, as after [`is_open`].
+#[inline(never)]
+fn opens_it<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    node: Node<S>,
+) -> Result<Ref<File<S>>, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let mut here = begins_at(cx, me.stops(), node, None)?;
+    here.is_the_drive = false;
+    let process = &me.process;
+    let shares = FileShares::READING.with(FileShares::DELETING);
+    let rights = FileRights::TO_READ;
+    let asked = FileAsked::to_open(rights, shares, OpenOptions::WAITS);
+    is_open(cx, (process.kind, &process.session), &here, (rights, asked))
 }
 /// It's in the table, and has no handle yet. **Nothing may fail between this and its first handle.**
 #[inline(never)]

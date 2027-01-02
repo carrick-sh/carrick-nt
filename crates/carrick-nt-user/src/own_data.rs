@@ -211,6 +211,36 @@ impl AboveStack {
         })
     }
 }
+/// A program's first stack, and the room above it. Whoever makes a later thread takes the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItsStack {
+    /// As the program sees it. It's a multiple of 64 KiB ("Thread Stack Size").
+    ///
+    /// Bare: a count of bytes.
+    pub len: u64,
+    /// With all that lies above it.
+    ///
+    /// Bare: a count of bytes.
+    pub with_data: u64,
+}
+impl ItsStack {
+    /// `None` if it's too long with what lies above it. The pages come with the first touch, so all of it is there from the beginning, and `SizeOfStackCommit` says nothing here.
+    ///
+    /// Bare: `SizeOfStackReserve` of the program's file, [`Room::takes`], and how long both may be together.
+    pub fn new(wants: u64, above: u64, longest: u64) -> Option<ItsStack> {
+        let wants = if wrong!(EveryStackIsTheSame) {
+            1 << 20
+        } else {
+            wants
+        };
+        let len = wants.max(1).checked_next_multiple_of(STEP)?;
+        let mut with_data = len.checked_add(above)?;
+        if wrong!(TheStackPaysForTheData) {
+            with_data = len
+        }
+        (with_data <= longest).then_some(ItsStack { len, with_data })
+    }
+}
 
 /// One thread's data for a library that has come late. It lies in a block of the heap, and right before it stands where that block begins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

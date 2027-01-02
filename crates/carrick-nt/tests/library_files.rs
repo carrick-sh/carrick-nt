@@ -5,12 +5,14 @@ mod small;
 use carrick::{How, Machine, Output};
 use carrick_conformance_nt::programs::STARTS_ONE;
 use carrick_nt::{BadProgram, Folder, IfMissing, Parameters, Program};
+use carrick_nt_abi::{NtStatus, OurParameters, RtlUserProcessParameters};
 use carrick_wire::bytes_of;
 use common::*;
 use small::{
-    ADDS_10, ANSWER_IS_FIRST, CALLS_ANSWER, Does, ENTERS, LEAVES, Offers, PLACE_IS_FIRST, SAYS,
-    SEVEN_IS_SECOND, Small, Wants, library, program,
+    ADDS_10, ANSWER_IS_FIRST, BASE, CALLS_ANSWER, Does, ENTERS, LEAVES, Offers, PLACE_IS_FIRST,
+    SAYS, SEVEN_IS_SECOND, Small, Wants, library, program,
 };
+use std::mem::offset_of;
 
 const AT: &str = r"C:\app\p.exe";
 /// `carrick_a.dll` gives back 10 more than `carrick_b.dll`, and that one counts how often it's called. It lies where Windows has its own.
@@ -26,6 +28,10 @@ fn beside(own: Vec<u8>) -> Folder {
         };
         its.file()
     };
+    let to_no_file = Small {
+        offers: Offers::Elsewhere("says", "nobodys.Says"),
+        ..library(&[("nobodys.dll", &[])], &[LEAVES])
+    };
     let mut files = Folder::default();
     for (path, file) in [
         ("app/p.exe", own),
@@ -34,6 +40,8 @@ fn beside(own: Vec<u8>) -> Folder {
         ("app/by_name.dll", sends_on("carrick_b.says")),
         ("app/by_number.dll", sends_on("carrick_b.#7")),
         ("app/to_nobody.dll", sends_on("carrick_a.says")),
+        ("app/to_a_gap.dll", sends_on("carrick_b.Nobodys")),
+        ("app/to_no_file.dll", to_no_file.file()),
     ] {
         files.file(path, file).expect("a name")
     }
@@ -236,12 +244,14 @@ fn a_missing_function_ends_the_program() {
         .chain(["ExitProcess", "Nobodys"])
         .map(Wants::Name)
         .collect();
-    let wants: [(&str, &[Wants]); 2] = [
+    let wants: [(&str, &[Wants]); 4] = [
         ("KERNEL32.dll", &names),
         (
             "nobodys.dll",
             &[Wants::Name("RegOpenKeyExW"), Wants::Number(7)],
         ),
+        ("to_a_gap.dll", &[SAYS]),
+        ("to_no_file.dll", &[SAYS]),
     ];
     // Each exception goes to `ExitProcess` first, and that never comes back.
     let handler = [
@@ -262,6 +272,9 @@ fn a_missing_function_ends_the_program() {
         (calls(4), "KERNEL32.dll: Nobodys"),
         (calls(6), "nobodys.dll: RegOpenKeyExW"),
         (calls(7), "nobodys.dll: #7"),
+        // Two libraries send the program on, and it names the function that nobody has.
+        (calls(9), "carrick_b.dll: Nobodys"),
+        (calls(11), "nobodys.dll: Says"),
     ];
     let files = cases.map(|(does, says)| (beside(program(&wants, &does).file()), says));
     alone(move || {
@@ -382,6 +395,115 @@ fn a_started_program_lacks_nothing_by_itself() {
                 assert_eq!(its.stderr.bytes, b"", "nobody has called it");
             }
         }
+        nothing_is_left(machine);
+    })
+}
+/// The program and two libraries have data for each thread. Each finds its own, and that of the last one begins at a multiple of 8,192, as its file says. It isn't the first one on the stack, where
+/// it would lie right by chance.
+#[test]
+fn each_file_has_its_own_data_where_it_wants_it() {
+    const KEEPS_IN_RBX: Does = Does::Raw(&[0x48, 0x89, 0xc3]);
+    const KEEPS_IN_RDI: Does = Does::Raw(&[0x48, 0x89, 0xc7]);
+    const COMPARES: Does = Does::Raw(&[
+        0xb9, 1, 0, 0, 0, // mov ecx, 1
+        0xf7, 0xc7, 0xff, 0x1f, 0, 0, // test edi, 0x1fff
+        0x75, 41, // jne to the end
+        0xb9, 2, 0, 0, 0, // mov ecx, 2
+        0x65, 0x48, 0x3b, 0x3c, 0x25, 8, 0, 0, 0, // cmp rdi, gs:[8]
+        0x74, 25, // je to the end
+        0xb9, 3, 0, 0, 0, // mov ecx, 3
+        0x48, 0x39, 0xd8, // cmp rax, rbx
+        0x74, 15, // je to the end
+        0x48, 0x39, 0xf8, // cmp rax, rdi
+        0x74, 10, // je to the end
+        0x48, 0x39, 0xfb, // cmp rbx, rdi
+        0x74, 5, // je to the end
+        0xb9, 7, 0, 0, 0, // mov ecx, 7
+    ]);
+    let does = [ENTERS, Does::OwnData, LEAVES];
+    let with_data = |data_is| Small {
+        has_thread_data: true,
+        thread_data_is: data_is,
+        ..library(&[], &does)
+    };
+    let wants: [(&str, &[Wants]); 3] = [
+        ("one.dll", &[SAYS]),
+        ("other.dll", &[SAYS]),
+        ("KERNEL32.dll", &[Wants::Name("ExitProcess")]),
+    ];
+    let own = [
+        ENTERS,
+        Does::Calls(0),
+        KEEPS_IN_RBX,
+        Does::Calls(2),
+        KEEPS_IN_RDI,
+        Does::OwnData,
+        COMPARES,
+        Does::Calls(4),
+    ];
+    let own = Small {
+        has_thread_data: true,
+        ..program(&wants, &own)
+    };
+    let mut files = Folder::default();
+    for (path, file) in [
+        ("app/p.exe", own.file()),
+        ("app/one.dll", with_data(0).file()),
+        ("app/other.dll", with_data(14 << 20).file()),
+    ] {
+        files.file(path, file).expect("a name")
+    }
+    alone(move || {
+        let machine = machine(1);
+        let program = Program::from_files(AT, &files).expect("it can start");
+        let told = Parameters {
+            path: AT.into(),
+            ..Parameters::default()
+        };
+        let end = run(&machine, program.launch(&told).expect("it can start")).end;
+        assert_eq!(
+            (end.how, end.code),
+            (How::Exited, 7),
+            "1: its data lies anywhere, 2: it lies right by chance, 3: two have one place"
+        );
+        nothing_is_left(machine);
+    })
+}
+/// Our `ntdll` has filled in the program's own place in the list of images before the program begins, and then nobody can write there any more.
+#[test]
+fn the_list_of_images_is_for_reading() {
+    let at = offset_of!(RtlUserProcessParameters, ours) + offset_of!(OurParameters, images);
+    // `mov rax, [rax + images]`
+    let finds = [&[0x48, 0x8b, 0x80][..], bytes_of(&(at as u32))].concat();
+    let lies = [&[0x48, 0xba][..], bytes_of(&BASE)].concat();
+    let does = [
+        ENTERS,
+        // `mov rax, gs:[0x60]` and `mov rax, [rax + 0x20]`.
+        Does::Raw(&[
+            0x65, 0x48, 0x8b, 0x04, 0x25, 0x60, 0, 0, 0, 0x48, 0x8b, 0x40, 0x20,
+        ]),
+        Does::Raw(finds.leak()),
+        // `mov rdx, BASE`: the program lies where its file wants to.
+        Does::Raw(lies.leak()),
+        // `mov ecx, 1`, and if the program isn't there, it ends with that. Then it writes what is there, and ends with 2.
+        Does::Raw(&[
+            0xb9, 1, 0, 0, 0, 0x48, 0x39, 0x10, 0x75, 8, 0x48, 0x89, 0x10, 0xb9, 2, 0, 0, 0,
+        ]),
+        Does::Calls(0),
+    ];
+    let wants: [(&str, &[Wants]); 1] = [("KERNEL32.dll", &[Wants::Name("ExitProcess")])];
+    let file = program(&wants, &does).file();
+    alone(move || {
+        let machine = machine(1);
+        let program = Program::new(&file).expect("it can start");
+        let what = program.launch(&Parameters::default());
+        let end = run(&machine, what.expect("it can start")).end;
+        let code = NtStatus::STATUS_ACCESS_VIOLATION.as_u32();
+        assert_eq!(
+            (end.how, end.code),
+            (How::Faulted, code),
+            "1: the program isn't there, 2: it can be written to"
+        );
         nothing_is_left(machine);
     })
 }

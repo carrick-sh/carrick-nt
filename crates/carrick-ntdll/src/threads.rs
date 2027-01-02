@@ -136,8 +136,35 @@ pub(crate) unsafe extern "system" fn program_begins(
         };
         (*block()).thread_local = list;
         own_data::begins(Reason::ProcessBegins);
-        carrick_exit_thread(entry())
+        enters(entry)
     }
+}
+/// Calls the program's first function. The registers that a function gives back as they were (rbx, rbp, rsi, rdi, and r12 to r15) have numbers of ours by now, and the program finds zeros there.
+///
+/// An unwind comes through here, so this says what it does to the stack.
+#[unsafe(naked)]
+unsafe extern "system" fn enters(_entry: unsafe extern "system" fn() -> u32) -> ! {
+    naked_asm!(
+        ".seh_proc {this}",
+        "sub rsp, 40",
+        ".seh_stackalloc 40",
+        ".seh_endprologue",
+        "xor ebx, ebx",
+        "xor ebp, ebp",
+        "xor esi, esi",
+        "xor edi, edi",
+        "xor r12d, r12d",
+        "xor r13d, r13d",
+        "xor r14d, r14d",
+        "xor r15d, r15d",
+        "call rcx",
+        "mov ecx, eax",
+        "call {exits}",
+        "ud2",
+        ".seh_endproc",
+        this = sym enters,
+        exits = sym carrick_exit_thread,
+    )
 }
 
 /// Every later thread begins here: its list, a word that says nothing, the thread's number, its block, and in `r10` the lowest address
