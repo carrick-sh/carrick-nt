@@ -1,6 +1,6 @@
 //! The programs in `programs/`, and what real Windows did with each. `carrick-nt-programs` has the list of them, and how
 //! each is made from its source.
-use crate::receipt::{compute_sha256, OracleReceipt};
+use crate::receipt::{compute_sha256, OracleReceipt, User};
 pub use carrick_nt_programs::*;
 use carrick_wire::wrong;
 use std::{fs, path::PathBuf};
@@ -395,6 +395,19 @@ pub const NEVER_RECORDED: [(Kept, &str); 6] = [
     ),
     (LAST_THREAD, "Windows says 0 in most runs, and 5 in some"),
 ];
+/// Programs that the administrator starts on Windows, and why they need that. `ContainerUser` starts all others.
+pub const BY_THE_ADMINISTRATOR: [(Kept, &str); 1] = [(
+    FILE_LINKS,
+    "it makes links by name, and Windows refuses them to `ContainerUser` with error 1314",
+)];
+/// Who starts a program on Windows, by the name of its file.
+pub fn who_starts(file: &str) -> User {
+    if BY_THE_ADMINISTRATOR.iter().any(|(its, _)| its.file == file) {
+        User::ContainerAdministrator
+    } else {
+        User::ContainerUser
+    }
+}
 impl Recording {
     pub fn path(&self) -> PathBuf {
         let folder = root().join("tests/oracle/receipts");
@@ -413,6 +426,10 @@ impl Recording {
         let source = fs::read(&source).map_err(|why| format!("no {}: {why}", source.display()))?;
         if ran.source_hash_sha256 != Some(compute_sha256(&source)) {
             return Err(format!("{}: {file} had another source", self.name));
+        }
+        let (who, meant) = (ran.oracle_host.who(), who_starts(file));
+        if who != meant && !wrong!(AnybodyMayStartIt) {
+            return Err(format!("{}: {who} started it, and not {meant}", self.name));
         }
         let told: Vec<_> = [file]
             .into_iter()

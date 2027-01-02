@@ -13,6 +13,7 @@ fn run_with(output: &[u8], error_output: &[u8], code: i32) -> OracleReceipt {
         os: "Windows".into(),
         build: "1".into(),
         container_image: "one".into(),
+        user: None,
     };
     let command = vec!["asks.exe".into()];
     OracleReceipt::new(

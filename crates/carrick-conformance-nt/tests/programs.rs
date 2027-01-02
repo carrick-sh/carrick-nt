@@ -1,7 +1,10 @@
 //! The kept programs are what real Windows has run.
 use carrick_conformance_nt::{
-    programs::{root, Kind, Recording, ALL, HELLO_CONSOLE, NEVER_RECORDED, RECORDINGS},
-    receipt::{compute_sha256, OracleReceipt},
+    programs::{
+        root, Kind, Recording, ALL, BY_THE_ADMINISTRATOR, FILE_LINKS, HELLO_CONSOLE,
+        NEVER_RECORDED, RECORDINGS,
+    },
+    receipt::{compute_sha256, OracleReceipt, User},
 };
 use std::{fs, path::Path, process::Command};
 
@@ -61,6 +64,81 @@ fn a_recording_of_something_else_is_refused() {
     assert!(why.contains("another source"), "{why}");
     let why = refused(|its| its.execution.command.push("fault".into()));
     assert!(why.contains("it ran as"), "{why}");
+}
+/// Each program has one user who starts it on Windows. A recording by the other one is refused, and one that says nothing is by
+/// `ContainerUser`.
+#[test]
+fn a_recording_says_who_started_it() {
+    let hello = RECORDINGS.iter().find(|one| one.name == "hello_console");
+    let hello = hello.expect("the first program");
+    // Nobody has to have recorded this one: it gets another program's answer with its own hashes.
+    let links = RECORDINGS.iter().find(|one| one.name == "file_links");
+    let links = links.expect("the program that makes links");
+    let of = |one: &Recording, user| {
+        let mut its = receipt(hello);
+        its.metadata.binary_hash_sha256 = one.kept.hash().to_string();
+        let source = fs::read(one.kept.source()).expect("its source");
+        its.metadata.source_hash_sha256 = Some(compute_sha256(&source));
+        its.execution.command = vec![one.kept.file.into()];
+        its.metadata.oracle_host.user = user;
+        its
+    };
+    let (user, administrator) = (User::ContainerUser, User::ContainerAdministrator);
+    for good in [None, Some(user)] {
+        hello.check(&of(hello, good)).expect("its own user");
+        let why = links.check(&of(links, good));
+        let why = why.expect_err("a recording by the wrong user passes");
+        assert!(why.contains("ContainerUser started it"), "{why}");
+    }
+    let good = of(links, Some(administrator));
+    links.check(&good).expect("its own user");
+    let why = hello.check(&of(hello, Some(administrator)));
+    let why = why.expect_err("a recording by the wrong user passes");
+    assert!(why.contains("ContainerAdministrator started it"), "{why}");
+
+    // What is written is read again, and a third user is nobody we know.
+    let text = good.to_json_string_pretty().expect("JSON");
+    assert_eq!(OracleReceipt::from_json_str(&text).expect("it"), good);
+    let other = text.replace("\"ContainerAdministrator\"", "\"SYSTEM\"");
+    assert_ne!(other, text);
+    OracleReceipt::from_json_str(&other).expect_err("an unknown user");
+
+    let others: Vec<_> = BY_THE_ADMINISTRATOR
+        .iter()
+        .map(|(its, _)| its.file)
+        .collect();
+    assert_eq!(
+        others,
+        [FILE_LINKS.file],
+        "who else needs the administrator?"
+    );
+}
+/// Older recordings don't say who started the program. That is read as `ContainerUser`, and never written into them.
+#[test]
+fn nobody_adds_a_user_to_an_old_recording() {
+    let user = |text: &str| {
+        let its: serde_json::Value = serde_json::from_str(text).expect("JSON");
+        its["metadata"]["oracle_host"].get("user").cloned()
+    };
+    for one in RECORDINGS.iter().filter(|one| one.path().exists()) {
+        let text = fs::read_to_string(one.path()).expect("a recording");
+        let again = receipt(one).to_json_string_pretty().expect("JSON");
+        assert_eq!(user(&text), user(&again), "{}", one.name);
+    }
+}
+/// Whoever records a program needn't know who has to start it: the tool does.
+#[test]
+fn the_tool_says_who_starts_a_program() {
+    for (kept, flag) in [
+        (HELLO_CONSOLE, "-User ContainerUser"),
+        (FILE_LINKS, "-User ContainerAdministrator"),
+    ] {
+        let mut tool = Command::new(env!("CARGO_BIN_EXE_carrick-oracle-capture"));
+        tool.arg("--dry-run").arg("--binary").arg(kept.path());
+        let its = tool.output().expect("it starts");
+        let plan = String::from_utf8_lossy(&its.stdout);
+        assert!(plan.contains(flag), "{}: {plan}", kept.file);
+    }
 }
 /// The tool that records asks for the hash before it does anything, so also before it only says what it would do.
 #[test]

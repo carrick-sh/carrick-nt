@@ -64,6 +64,12 @@ The recordings are in `tests/oracle/receipts/`, each with the name of its progra
 
 A program is recorded only if it says the same twenty times. The tool runs it so often, unless `--runs` says another number, and writes the recording only if all runs agree. The recording says how many they were. It also has how long each run took, and nobody compares that. While it works, the tool prints the exit code and the time of each run, so both are there if the runs don't agree. If they don't, it prints each line that differs. Such a line is no rule. It leaves the program, or is said in another way. To re-capture them after changing a program's source (or to capture a new program):
 
+Most programs are started by `ContainerUser`. `BY_THE_ADMINISTRATOR` in `carrick-conformance-nt` names those that `ContainerAdministrator` starts, each with its reason. The tool looks there and tells the runner with `-User`, so the command is the same for all. The recording says who it was, and a test refuses one by the other user. Older recordings say nothing, and that means `ContainerUser`. Without the tool, the runner is called on the machine with Windows like this:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File oracle_runner.ps1 -ExePath file_links.exe -TimeoutSeconds 240 -User ContainerAdministrator
+```
+
 ```bash
 capture() {
   name=$1; shift
