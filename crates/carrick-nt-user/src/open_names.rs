@@ -45,9 +45,11 @@ use crate::{
 use carrick_nt_abi::{FileMarks, NtStatus};
 use carrick_wire::{check, wrong};
 use core::mem;
+use news::{HandsOver, Leaving, News};
 
 #[cfg(test)]
 mod model;
+pub mod news;
 
 /// A file or a folder, whatever its names are.
 ///
@@ -88,8 +90,10 @@ impl TheName {
 pub struct OpenNr(u64);
 
 /// A name that somebody has open.
-#[derive(Clone, Copy, Debug)]
-pub struct NameRecord {
+///
+/// Bare: a log of news, as the table [has it](news::Tells).
+#[derive(Debug)]
+pub struct NameRecord<G> {
     is: Name,
     /// How many have it open, also those that only ask.
     opens: u32,
@@ -101,7 +105,11 @@ pub struct NameRecord {
     inside: u32,
     /// How many of those have something open, themselves or further down, and have [told](Told) it.
     busy: u32,
+    /// How many have gone from here, and [their news aren't up yet](news::Leaving).
+    leaving: u32,
     told: Told,
+    /// What has happened to the names in it, if somebody wants to hear of that.
+    news: News<G>,
 }
 /// Whether the folder above has counted this name among those with something open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,28 +144,29 @@ pub trait Records<K, V> {
     fn take(&mut self, key: &K) -> Option<Self::Left>;
 }
 /// Which lists a table is made of.
-pub trait Lists {
+pub trait Lists: Sized + news::Tells {
     /// Who does what with a file. Only for one with an open that counts.
     type Files: Records<TheFile, Openers>;
     /// Each name that somebody has open.
-    type Names: Records<TheName, NameRecord>;
+    type Names: Records<TheName, NameRecord<Self::Log>>;
     /// Each open.
     type Opens: Records<OpenNr, OpenRecord>;
 }
 type Room<R, K, V> = <R as Records<K, V>>::Room;
 type Left<R, K, V> = <R as Records<K, V>>::Left;
-type NameLeft<L> = Left<<L as Lists>::Names, TheName, NameRecord>;
+type NameRecordOf<L> = NameRecord<<L as news::Tells>::Log>;
+type NameLeft<L> = Left<<L as Lists>::Names, TheName, NameRecordOf<L>>;
 /// Room for one more open, its name and its file. What isn't needed is given back after the hold.
 pub struct Rooms<L: Lists> {
     file: Option<Room<L::Files, TheFile, Openers>>,
-    name: Option<Room<L::Names, TheName, NameRecord>>,
+    name: Option<Room<L::Names, TheName, NameRecordOf<L>>>,
     open: Option<Room<L::Opens, OpenNr, OpenRecord>>,
 }
 impl<L: Lists> Rooms<L> {
     /// One of each.
     pub fn of(
         file: Room<L::Files, TheFile, Openers>,
-        name: Room<L::Names, TheName, NameRecord>,
+        name: Room<L::Names, TheName, NameRecordOf<L>>,
         open: Room<L::Opens, OpenNr, OpenRecord>,
     ) -> Rooms<L> {
         Rooms {
@@ -168,10 +177,10 @@ impl<L: Lists> Rooms<L> {
     }
 }
 /// Room for the record of one folder on a path.
-pub struct NameRoom<L: Lists>(Option<Room<L::Names, TheName, NameRecord>>);
+pub struct NameRoom<L: Lists>(Option<Room<L::Names, TheName, NameRecordOf<L>>>);
 impl<L: Lists> NameRoom<L> {
     /// It's used at most once.
-    pub fn of(room: Room<L::Names, TheName, NameRecord>) -> NameRoom<L> {
+    pub fn of(room: Room<L::Names, TheName, NameRecordOf<L>>) -> NameRoom<L> {
         NameRoom(Some(room))
     }
 }
@@ -193,6 +202,9 @@ pub struct OpenNames<L: Lists> {
     most: u32,
     /// How many there have ever been.
     ever: u64,
+    /// The news of the top, which has no record.
+    top: News<L::Log>,
+    watched: news::Watched,
 }
 /// The table and its lock, as whoever asks can have it at that moment.
 pub trait Table {
@@ -461,23 +473,25 @@ impl<L: Lists> Opening<L> {
         said
     }
 }
-impl NameRecord {
+impl<G> NameRecord<G> {
     /// Nobody has it open yet.
-    const NEW: NameRecord = NameRecord {
+    const NEW: NameRecord<G> = NameRecord {
         is: Name::There,
         opens: 0,
         walkers: 0,
         above: None,
         inside: 0,
         busy: 0,
+        leaving: 0,
         told: Told::No,
+        news: News::Nothing,
     };
     /// It's open, or something further down is.
     fn has_an_open(&self) -> bool {
-        (self.opens, self.busy) != (0, 0)
+        (self.opens, self.busy, self.leaving) != (0, 0, 0)
     }
     fn is_nobodys(&self) -> bool {
-        (self.opens, self.walkers, self.inside) == (0, 0, 0)
+        (self.opens, self.walkers, self.inside, self.leaving) == (0, 0, 0, 0)
     }
 }
 impl<L: Lists> OpenNames<L> {
@@ -492,6 +506,8 @@ impl<L: Lists> OpenNames<L> {
             count: 0,
             most,
             ever: 0,
+            top: News::Nothing,
+            watched: news::Watched::default(),
         }
     }
     /// Nobody has anything open.
@@ -590,7 +606,7 @@ impl<L: Lists> OpenNames<L> {
     /// The name has a record, in this folder's.
     fn is_known(
         &mut self,
-        room: &mut Option<Room<L::Names, TheName, NameRecord>>,
+        room: &mut Option<Room<L::Names, TheName, NameRecordOf<L>>>,
         name: TheName,
         above: Option<TheName>,
     ) {
@@ -620,6 +636,16 @@ impl<L: Lists> OpenNames<L> {
             above.loses(told, Inside::No)
         }
         Some(from)
+    }
+    /// The same, and that folder keeps its name until the news are up.
+    fn leaves_its_folder(&mut self, name: TheName) -> Option<Leaving> {
+        let from = self.lies_nowhere(name)?;
+        if let Some(folder) = self.names.find(&from.key())
+            && !wrong!(AFolderForgetsWhoLeaves)
+        {
+            folder.leaving = folder.leaving.saturating_add(1)
+        }
+        Some(Leaving(from))
     }
     /// One step up for an open that has come: the folder hears that there is something open in it. `None` at the top.
     fn tells(&mut self, name: TheName) -> Option<TheName> {
@@ -736,7 +762,7 @@ enum Inside {
     No,
     Yes,
 }
-impl NameRecord {
+impl<G> NameRecord<G> {
     /// One of those inside goes, or has nothing open any more, or both. It may have told that.
     fn loses(&mut self, told: Told, inside: Inside) {
         if told == Told::Yes {
@@ -844,13 +870,23 @@ pub enum To<'a> {
 pub struct Moved {
     name: TheName,
     /// Where it was, if that is another folder.
-    from: Option<TheName>,
+    from: Option<Leaving>,
 }
 impl Moved {
+    /// The folder that has lost the name, if it's in another one now.
+    pub fn from(&self) -> Option<TheName> {
+        self.from.as_ref().map(Leaving::folder)
+    }
+    /// The folders above the new name know it. From here on [its news](news::goes_up) may go up.
+    pub fn is_told(&self, table: &mut impl Table) {
+        tells(table, Some(self.name))
+    }
     /// All folders above know it. Before that the call doesn't come back.
     pub fn ends(self, table: &mut impl Table) {
         tells(table, Some(self.name));
-        settles(table, self.from)
+        if let Some(from) = self.from {
+            from.ends(table)
+        }
     }
 }
 /// What a move does with the records.
@@ -876,7 +912,7 @@ impl<L: Lists> OpenNames<L> {
         let record = self.names.find(&its.key()).ok_or(refused)?;
         let from = record.above;
         let walkers_count = record.inside != 0 && wrong!(AWalkerCountsAsAnOpen);
-        let below = if record.busy == 0 && !walkers_count {
+        let below = if (record.busy, record.leaving) == (0, 0) && !walkers_count {
             Below::AllIsClosed
         } else {
             Below::SomethingIsOpen
@@ -934,7 +970,7 @@ impl<L: Lists> OpenNames<L> {
         let from = if its.from == its.to || wrong!(AMoveStaysInItsOldFolder) {
             None
         } else {
-            let from = self.lies_nowhere(its.name);
+            let from = self.leaves_its_folder(its.name);
             self.lies_in(its.name, its.to);
             from
         };
@@ -973,7 +1009,7 @@ pub struct Closing<L: Lists> {
     has_looked: bool,
     rest: Option<Rest<L>>,
     /// The folder that has lost the name.
-    above: Option<TheName>,
+    above: Option<Leaving>,
 }
 impl<L: Lists> Closing<L> {
     /// The first hold, in the table alone. `None` if the open has left with that: almost always.
@@ -1006,12 +1042,25 @@ impl<L: Lists> Closing<L> {
     pub fn name(&self) -> TheName {
         self.name
     }
-    /// The look, in the tree's hold. The name goes only after a yes.
-    pub fn looks(&mut self, table: &mut impl Table<Lists = L>, now: Now) -> Result<(), Refused> {
+    /// The folder that has lost the name after a yes. `None` at the top.
+    pub fn folder(&self) -> Option<TheName> {
+        self.above.as_ref().map(Leaving::folder)
+    }
+    /// The look, in the tree's hold. The name goes only after a yes. A folder's own news go up first. Without `news` only the word that some are lost does.
+    pub fn looks(
+        &mut self,
+        table: &mut impl Table<Lists = L>,
+        now: Now,
+        news: Option<&mut HandsOver<L>>,
+    ) -> Result<(), Refused> {
         self.has_looked = true;
-        table.with(|all| {
+        let (looked, _old) = table.with(|all| {
+            let mut old = None;
             // Somebody may have said something, opened it or closed it meanwhile. So all is asked anew.
-            let (_, is, leaves, others) = all.stands(self.open).ok_or(Refused)?;
+            let (_, is, leaves, others) = match all.stands(self.open) {
+                Some(stands) => stands,
+                None => return (Err(Refused), old),
+            };
             #[cfg(carrick_planted)]
             let (is, others) = if wrong!(TheFirstLookDecides) {
                 self.had
@@ -1025,13 +1074,15 @@ impl<L: Lists> Closing<L> {
                 all.becomes(self.name, after)
             }
             if goes {
-                self.above = all.lies_nowhere(self.name)
+                old = all.hands_over(self.name, news);
+                self.above = all.leaves_its_folder(self.name)
             }
             if goes || !wrong!(OnlyWhoTakesTheNameLeaves) {
                 self.rest = all.leaves(IsOpen(self.open))
             }
-            goes.then_some(()).ok_or(Refused)
-        })
+            (goes.then_some(()).ok_or(Refused), old)
+        });
+        looked
     }
     /// After the tree's hold, whatever it has said.
     pub fn ends(mut self, table: &mut impl Table<Lists = L>) {
@@ -1041,7 +1092,9 @@ impl<L: Lists> Closing<L> {
         }
         let above = self.rest.and_then(|rest| rest.above);
         settles(table, above);
-        settles(table, self.above)
+        if let Some(above) = self.above {
+            above.ends(table)
+        }
     }
 }
 /// Gives an open its handle. Without one the open is closed at once, in the same call: nobody else could do it.

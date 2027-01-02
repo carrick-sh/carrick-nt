@@ -9,6 +9,7 @@ use crate::{
 use carrick_files::{FileId, HasNames, Kind, Node, Refused, Seen, SeenNode, Stamps};
 use carrick_mem::{Map, Sys, TakeError, Vacant};
 use carrick_nt_abi::FileMarks;
+use carrick_nt_user::open_names::news::{Log, Tale, Tells};
 use carrick_nt_user::{
     Openers,
     changes::{Mapped, What},
@@ -21,7 +22,10 @@ use carrick_sync::{At, Drain, Law, Level, Locked, MayAllocate, ObjectL};
 use carrick_wire::check;
 #[cfg(carrick_planted)]
 use carrick_wire::wrong;
-use core::marker::PhantomData;
+use core::{
+    marker::PhantomData,
+    ops::{Deref, DerefMut},
+};
 
 #[cfg(test)]
 mod tests;
@@ -59,8 +63,35 @@ impl<K: Ord, V, S: Sys> Records<K, V> for List<K, V, S> {
 pub(crate) struct Ours<S>(PhantomData<fn() -> S>);
 impl<S: Sys> Lists for Ours<S> {
     type Files = List<TheFile, Openers, S>;
-    type Names = List<TheName, NameRecord, S>;
+    type Names = List<TheName, NameRecord<Self::Log>, S>;
     type Opens = List<OpenNr, OpenRecord, S>;
+}
+/// Nobody can watch a folder yet, so there is nothing to tell, and no name has a log.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NoNews {}
+impl Tale for NoNews {
+    type Link = ();
+    fn inside(self, (): ()) -> NoNews {
+        self
+    }
+}
+/// So nobody can make one, and it takes no memory.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NoLog {}
+impl Deref for NoLog {
+    type Target = Log<NoNews>;
+    fn deref(&self) -> &Log<NoNews> {
+        match *self {}
+    }
+}
+impl DerefMut for NoLog {
+    fn deref_mut(&mut self) -> &mut Log<NoNews> {
+        match *self {}
+    }
+}
+impl<S: Sys> Tells for Ours<S> {
+    type Tale = NoNews;
+    type Log = NoLog;
 }
 /// Memory for one more open.
 pub(crate) fn rooms<S: Sys, H: MayAllocate>(
@@ -159,7 +190,9 @@ impl<S: Sys> Session<S> {
         let gone = node.remove_now(at, WHOSE, stamps, &mut |at, seen| {
             let now = seen.node.as_ref().ok_or(Refused)?;
             let now = now_is(now)?;
-            closing.looks(&mut self.table(at), now).map_err(|_| Refused)
+            closing
+                .looks(&mut self.table(at), now, None)
+                .map_err(|_| Refused)
         });
         // The look knows what has come of it, and without one the name had gone before.
         drop(gone);

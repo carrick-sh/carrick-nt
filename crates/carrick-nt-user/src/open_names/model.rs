@@ -4,14 +4,22 @@
 //! Each row has few threads and few steps, and loom takes a thread off its CPU three times at most where it need not be. So this isn't every order that there is. All rows together take less than a second.
 extern crate std;
 use super::*;
-use crate::changes::Deletes;
+use crate::changes::{Deletes, Whole};
 use carrick_nt_abi::{DeleteFlags, FileRights, FileShares, RenameFlags};
 use loom::{
     model::Builder,
     sync::{Condvar, Mutex},
     thread,
 };
-use std::{collections::BTreeMap, sync::Arc, vec::Vec};
+use news::{HandsOver, Heard, IN_A_LOG, Reader, Tale, Written};
+use std::{
+    boxed::Box,
+    cell::Cell,
+    collections::{BTreeMap, BTreeSet},
+    string::String,
+    sync::{Arc, OnceLock},
+    vec::Vec,
+};
 
 /// Records as the standard library has them. The kernel's own list is measured with the table in `carrick-guest-nt`.
 #[derive(Debug)]
@@ -35,8 +43,40 @@ impl<K: Ord + Copy, V> Records<K, V> for Plain<K, V> {
 struct Std;
 impl Lists for Std {
     type Files = Plain<TheFile, Openers>;
-    type Names = Plain<TheName, NameRecord>;
+    type Names = Plain<TheName, NameRecord<Box<news::Log<Story>>>>;
     type Opens = Plain<OpenNr, OpenRecord>;
+}
+
+impl news::Tells for Std {
+    type Tale = Story;
+    type Log = Box<news::Log<Story>>;
+}
+/// What somebody hears who watches all from the top.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Story {
+    /// The folder, from the one in whose log this is.
+    way: String,
+    says: Says,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Says {
+    New(char),
+    Gone(char),
+    Is { was: char, is: char },
+}
+/// How far somebody can follow the news.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Follows {
+    All,
+    /// Then some are missing, and the news say so.
+    AsFarAsItIsWhole,
+}
+impl Tale for Story {
+    type Link = char;
+    fn inside(mut self, folder: char) -> Story {
+        self.way.insert(0, folder);
+        self
+    }
 }
 
 /// A name in the tree, and where it is. The path of a folder is its number.
@@ -55,6 +95,8 @@ struct Tree {
     last_word: DeleteFlags,
     /// How often a file has been emptied.
     cuts: u32,
+    /// All names as they were when somebody began to watch.
+    watched: Option<(BTreeSet<String>, Reader)>,
 }
 const ROOT: u64 = 0;
 /// The folder that is always there, and the one that [`deep`] puts into it, with a file `n`.
@@ -66,6 +108,19 @@ fn file(nr: u64) -> TheFile {
     TheFile { tree: 1, nr }
 }
 impl Tree {
+    fn folder(&self, nr: u64) -> Option<TheName> {
+        let its = self.all.iter().find(|it| it.name.file.nr == nr)?;
+        Some(its.name)
+    }
+    fn way_to(&self, its: &There) -> String {
+        let above = self.all.iter().find(|it| it.name.file.nr == its.folder);
+        let mut way = above.map_or_else(String::new, |above| self.way_to(above));
+        way.push(its.called);
+        way
+    }
+    fn ways(&self) -> BTreeSet<String> {
+        self.all.iter().map(|its| self.way_to(its)).collect()
+    }
     fn named(&self, folder: u64, called: char) -> Option<There> {
         let mut all = self.all.iter();
         all.find(|its| its.folder == folder && its.called == called)
@@ -99,6 +154,8 @@ struct World {
     ends: Condvar,
     /// How many have something that one of them shares with nobody.
     inside: Mutex<u32>,
+    /// The folder for whose log nobody gets memory, if there is one. A row says so before its threads begin.
+    has_no_room: OnceLock<u64>,
 }
 /// The table, with the tree's hold or without.
 struct Ours<'a>(&'a World);
@@ -145,6 +202,7 @@ impl World {
                 next_entry: 3,
                 last_word: STAYS,
                 cuts: 0,
+                watched: None,
             }),
             table: Mutex::new(OpenNames::none(
                 Plain(BTreeMap::new()),
@@ -155,7 +213,14 @@ impl World {
             ended: Mutex::new(false),
             ends: Condvar::new(),
             inside: Mutex::new(0),
+            has_no_room: OnceLock::new(),
         }
+    }
+    fn has_no_room_in(&self, folder: u64) {
+        self.has_no_room.set(folder).expect("it's said once")
+    }
+    fn room_in(&self, folder: u64) -> Option<Box<news::Log<Story>>> {
+        (self.has_no_room.get() != Some(&folder)).then(Box::default)
     }
     /// The bytes stay.
     fn asks(&self, whose: (u64, char), makes: bool, its: Brings) -> Result<Made, NtStatus> {
@@ -212,7 +277,7 @@ impl World {
         ((claim, leaves), empties): (Brings, Empties),
     ) -> Result<Made, NtStatus> {
         let mut opening = Opening::new(claim, leaves, empties, Rooms::of((), (), ()));
-        let mut is_new = false;
+        let (mut is_new, mut written) = (false, None);
         {
             let mut tree = self.tree.lock().expect("nobody fails");
             let is_there = folder == ROOT || tree.all.iter().any(|it| it.name.file.nr == folder);
@@ -242,18 +307,119 @@ impl World {
                             folder,
                             called,
                             name,
-                        })
+                        });
+                        written =
+                            self.writes([Some((tree.folder(folder), Says::New(called))), None])[0]
                     }
                 }
                 None => return Err(MISSING),
             }
         }
         let open = opening.done(&mut Ours(self)).expect("there was a look")?;
+        self.go_up(written);
         Ok(if is_new {
             Made::New(open)
         } else {
             Made::WasThere(open)
         })
+    }
+    /// The tree's hold is there.
+    fn writes(&self, halves: [Option<(Option<TheName>, Says)>; 2]) -> [Option<Written>; 2] {
+        let way = String::new;
+        let halves =
+            halves.map(|half| half.map(|(folder, says)| (folder, Story { way: way(), says })));
+        let rooms = halves.each_ref().map(|half| {
+            let (folder, _) = half.as_ref()?;
+            self.room_in(folder.map_or(ROOT, |its| its.file.nr))
+        });
+        news::writes(&mut Ours(self), rooms, halves)
+    }
+    fn go_up(&self, written: Option<Written>) {
+        self.go_up_as_far(written, usize::MAX)
+    }
+    /// Its program is ended after so many folders. Then nobody gives it a name any more.
+    fn go_up_as_far(&self, written: Option<Written>, mut names: usize) {
+        let Some(written) = written else { return };
+        let above = Cell::new(ROOT);
+        let called = |of: TheName| {
+            let tree = self.tree.lock().expect("nobody fails");
+            let its = tree.all.iter().find(|it| it.name == of);
+            above.set(its.map_or(ROOT, |it| it.folder));
+            names = names.checked_sub(1)?;
+            its.map(|it| it.called)
+        };
+        news::goes_up(&mut Ours(self), written, called, || {
+            self.room_in(above.get())
+        })
+    }
+    /// From here on somebody hears of everything.
+    fn is_watched(&self) {
+        let mut tree = self.tree.lock().expect("nobody fails");
+        let reader = Reader::begins(&mut Ours(self), None, Whole::Yes, Box::default());
+        let before = tree.watched.take();
+        tree.watched = Some((tree.ways(), reader.expect("there is room")));
+        if let Some((_, before)) = before {
+            before.ends(&mut Ours(self))
+        }
+    }
+    /// Is something lost? Nobody watches any more then.
+    fn hears(&self) -> Vec<Heard<Story>> {
+        let watched = self.tree.lock().expect("nobody fails").watched.take();
+        let (_, mut reader) = watched.expect("somebody watches");
+        let all = std::iter::from_fn(|| reader.reads(&mut Ours(self))).collect();
+        reader.ends(&mut Ours(self));
+        all
+    }
+    /// Each of the news is true after those before it, and all together they lead to what is there now.
+    fn all_is_told(&self) {
+        let heard = self.follows();
+        assert_eq!(heard, Follows::All, "news are lost, and there was room")
+    }
+    /// The same, or somebody says that some are missing.
+    fn all_is_told_or_lost(&self) {
+        let (Follows::All | Follows::AsFarAsItIsWhole) = self.follows();
+    }
+    fn follows(&self) -> Follows {
+        let mut tree = self.tree.lock().expect("nobody fails");
+        let (mut all, mut reader) = tree.watched.take().expect("somebody watches");
+        while let Some(heard) = reader.reads(&mut Ours(self)) {
+            let Heard::This(Story { way, says }) = heard else {
+                reader.ends(&mut Ours(self));
+                return Follows::AsFarAsItIsWhole;
+            };
+            let at = |called: char| {
+                let mut at = way.clone();
+                at.push(called);
+                at
+            };
+            assert!(
+                way.is_empty() || all.contains(&way),
+                "{says:?} in {way:?}, and there is no such folder"
+            );
+            match says {
+                Says::New(called) => {
+                    assert!(all.insert(at(called)), "{says:?} in {way:?} is there twice")
+                }
+                Says::Gone(called) => {
+                    let its = at(called);
+                    assert!(all.remove(&its), "{says:?} in {way:?} wasn't there");
+                    let is_empty = !all.iter().any(|it| it.starts_with(&its));
+                    assert!(is_empty, "{its:?} has gone, and something is in it")
+                }
+                Says::Is { was, is } => {
+                    let (was, is) = (at(was), at(is));
+                    assert!(all.contains(&was), "{says:?} in {way:?} wasn't there");
+                    let new = |it: String| match it.strip_prefix(was.as_str()) {
+                        Some(rest) => [is.as_str(), rest].concat(),
+                        None => it,
+                    };
+                    all = all.into_iter().map(new).collect()
+                }
+            }
+        }
+        reader.ends(&mut Ours(self));
+        assert_eq!(all, tree.ways(), "the news are another story");
+        Follows::All
     }
     fn opens(&self, called: char, its: Brings) -> Result<IsOpen, NtStatus> {
         match self.asks((ROOT, called), false, its)? {
@@ -291,10 +457,11 @@ impl World {
         let Some(mut closing) = Closing::begins(&mut Ours(self), open) else {
             return;
         };
-        self.removes(&mut closing, has_the_mark);
+        let written = self.removes(&mut closing, has_the_mark);
+        self.go_up(written);
         closing.ends(&mut Ours(self))
     }
-    fn removes(&self, closing: &mut Closing<Std>, has_the_mark: bool) {
+    fn removes(&self, closing: &mut Closing<Std>, has_the_mark: bool) -> Option<Written> {
         let name = closing.name();
         let mut tree = self.tree.lock().expect("nobody fails");
         let whose = tree.all.iter().find(|it| it.name == name).copied();
@@ -304,17 +471,29 @@ impl World {
         } else {
             whose
         };
-        let Some(its) = whose else {
-            return;
-        };
+        let its = whose?;
         let now = tree.now(its.name.file);
         if has_the_mark {
             tree.last_word = LATER
         }
-        if closing.looks(&mut Ours(self), now).is_ok() {
-            assert_ne!(now.what, What::FullFolder, "the tree says no after a yes");
-            tree.all.retain(|it| it.name != its.name)
+        let mut hands_over = None;
+        // Whoever has no memory for the folder's own log has none for this either.
+        if now.what == What::EmptyFolder && self.room_in(its.name.file.nr).is_some() {
+            hands_over = Some(HandsOver::of(
+                self.room_in(its.folder),
+                [Some(its.called); IN_A_LOG],
+            ))
         }
+        if closing
+            .looks(&mut Ours(self), now, hands_over.as_mut())
+            .is_err()
+        {
+            return None;
+        }
+        assert_ne!(now.what, What::FullFolder, "the tree says no after a yes");
+        tree.all.retain(|it| it.name != its.name);
+        let [written, _] = self.writes([Some((closing.folder(), Says::Gone(its.called))), None]);
+        written
     }
     /// `rename` of the tree, by the whole way to the new name.
     fn renames(
@@ -326,13 +505,20 @@ impl World {
         let stands = self.walks_to(folder)?;
         let moved = self.moves(open, (folder, called), To::Where(&stands), flags);
         stands.ends(&mut Ours(self));
-        moved.map(|moved| moved.ends(&mut Ours(self)))
+        moved.map(|moved| self.has_moved(moved))
+    }
+    fn has_moved(&self, (moved, written): (Moved, [Option<Written>; 2])) {
+        moved.is_told(&mut Ours(self));
+        for written in written {
+            self.go_up(written)
+        }
+        moved.ends(&mut Ours(self))
     }
     /// The same, for a new name beside the old one.
     fn is_called(&self, open: &IsOpen, called: char) -> Result<(), NtStatus> {
         let flags = RenameFlags::NOTHING;
         let moved = self.moves(open, (ROOT, called), To::Beside, flags);
-        moved.map(|moved| moved.ends(&mut Ours(self)))
+        moved.map(|moved| self.has_moved(moved))
     }
     fn moves(
         &self,
@@ -340,16 +526,15 @@ impl World {
         (folder, called): (u64, char),
         way: To<'_>,
         flags: RenameFlags,
-    ) -> Result<Moved, NtStatus> {
+    ) -> Result<(Moved, [Option<Written>; 2]), NtStatus> {
         let mut tree = self.tree.lock().expect("nobody fails");
         let old = self.open(open).name.expect("this tree can be changed");
         let is_there = folder == ROOT || tree.all.iter().any(|it| it.name.file.nr == folder);
         if !is_there {
             return Err(MISSING);
         }
-        if !tree.all.iter().any(|it| it.name == old) {
-            return Err(NtStatus::STATUS_ACCESS_DENIED);
-        }
+        let was = tree.all.iter().find(|it| it.name == old).copied();
+        let was = was.ok_or(NtStatus::STATUS_ACCESS_DENIED)?;
         let there = tree.named(folder, called);
         let seen = match there {
             None => super::There::Nothing,
@@ -369,7 +554,18 @@ impl World {
         for its in tree.all.iter_mut().filter(|it| it.name == old) {
             (its.folder, its.called) = (folder, called)
         }
-        Ok(moved)
+        let to = tree.folder(folder);
+        let written = if folder == was.folder {
+            let says = Says::Is {
+                was: was.called,
+                is: called,
+            };
+            self.writes([Some((to, says)), None])
+        } else {
+            let gone = (moved.from(), Says::Gone(was.called));
+            self.writes([Some(gone), Some((to, Says::New(called)))])
+        };
+        Ok((moved, written))
     }
     fn is_there(&self, folder: u64, called: char) -> Option<TheName> {
         let tree = self.tree.lock().expect("nobody fails");
@@ -480,10 +676,11 @@ fn models<A: Send + 'static, B: 'static>(
     })
 }
 
-/// `D` has a folder `E`, and that has the files `n` and `m` and a folder `F`.
+/// `D` has a file `k` and a folder `E`, and that has the files `n` and `m` and a folder `F`.
 fn deep(world: &World) {
     let all = [
         (D, 'E', E),
+        (D, 'k', 18),
         (E, 'n', 13),
         (E, 'm', 14),
         (E, 'F', F),
@@ -1319,4 +1516,359 @@ fn a_close_alone_changes_no_name() {
             }
         }
     }
+}
+/// A file goes, and somebody gives its folder another name. Whoever watches from the top hears of both, and each name is right at its place in the story.
+#[test]
+fn news_of_a_file_that_goes_meet_a_folder_that_moves() {
+    models(
+        |world| {
+            deep(world);
+            let open = opens_in(world, D, 'k').expect("it's free");
+            world.says(&open, LATER).expect("it goes");
+            let folder = world.has_open('D', Leaves::AsItIs);
+            world.is_watched();
+            (open, folder)
+        },
+        World::closes,
+        |world, folder| {
+            let moved = world.is_called(&folder, 'Z');
+            assert!(matches!(
+                moved,
+                Ok(()) | Err(NtStatus::STATUS_ACCESS_DENIED)
+            ));
+            world.closes(folder)
+        },
+        World::all_is_told,
+    )
+}
+/// The same with a file that is new.
+#[test]
+fn news_of_a_new_file_meet_a_folder_that_moves() {
+    models(
+        |world| {
+            deep(world);
+            let folder = world.has_open('D', Leaves::AsItIs);
+            world.is_watched();
+            ((), folder)
+        },
+        |world, ()| match world.asks((D, 'x'), true, (claim(ALL), Leaves::AsItIs)) {
+            Ok(Made::New(open)) => world.closes(open),
+            // The folder has its other name already.
+            other => assert_eq!(other, Err(MISSING)),
+        },
+        |world, folder| {
+            let moved = world.is_called(&folder, 'Z');
+            assert!(matches!(
+                moved,
+                Ok(()) | Err(NtStatus::STATUS_ACCESS_DENIED)
+            ));
+            world.closes(folder)
+        },
+        World::all_is_told,
+    )
+}
+/// Two make a file in the same folder, and one of them goes again. Each takes up what the other one has written, and a file is never gone before it was new.
+#[test]
+fn two_take_news_up_in_order() {
+    fn makes(world: &World, called: char, leaves: Leaves) {
+        let made = world.asks((D, called), true, (claim(ALL), leaves));
+        let Ok(Made::New(open)) = made else {
+            panic!("the name isn't free: {made:?}")
+        };
+        world.closes(open)
+    }
+    models(
+        |world| {
+            world.is_watched();
+            ((), ())
+        },
+        |world, ()| makes(world, 'x', Leaves::SaysThatItGoes),
+        |world, ()| makes(world, 'y', Leaves::AsItIs),
+        World::all_is_told,
+    )
+}
+/// The last file in a folder goes, and then the folder, before the news of the file are up.
+#[test]
+fn a_folder_that_goes_takes_its_news_up() {
+    models(
+        |world| {
+            let made = world.asks((D, 'x'), true, (claim(ALL), Leaves::SaysThatItGoes));
+            let Ok(Made::New(open)) = made else {
+                panic!("the name is free: {made:?}")
+            };
+            world.is_watched();
+            (open, ())
+        },
+        World::closes,
+        |world, ()| {
+            let folder = world.has_open('D', Leaves::AsItIs);
+            let said = world.says(&folder, LATER);
+            assert!(matches!(
+                said,
+                Ok(()) | Err(NtStatus::STATUS_DIRECTORY_NOT_EMPTY)
+            ));
+            world.closes(folder)
+        },
+        World::all_is_told,
+    )
+}
+/// A file moves into another folder, and the one that it leaves gets another name at the same time.
+#[test]
+fn news_of_a_file_that_moves_out_meet_its_old_folder() {
+    models(
+        |world| {
+            deep(world);
+            let open = opens_in(world, D, 'k').expect("it's free");
+            let folder = world.has_open('D', Leaves::AsItIs);
+            world.is_watched();
+            (open, folder)
+        },
+        |world, open| {
+            let moved = world.renames(&open, (ROOT, 'x'), RenameFlags::NOTHING);
+            assert_eq!(moved, Ok(()));
+            world.closes(open)
+        },
+        |world, folder| {
+            let moved = world.is_called(&folder, 'Z');
+            assert!(matches!(
+                moved,
+                Ok(()) | Err(NtStatus::STATUS_ACCESS_DENIED)
+            ));
+            world.closes(folder)
+        },
+        World::all_is_told,
+    )
+}
+/// A file moves out of a deep folder, and somebody begins to watch from the top while half of those news are still on their way. They hear of the whole move or of nothing.
+#[test]
+fn a_watch_never_hears_half_a_move() {
+    models(
+        |world| {
+            deep(world);
+            // Somebody watches already, so the news are written.
+            world.is_watched();
+            (in_e(world, 'n').expect("it's free"), ())
+        },
+        |world, open| {
+            let moved = world.renames(&open, (ROOT, 'x'), RenameFlags::NOTHING);
+            assert_eq!(moved, Ok(()));
+            world.closes(open)
+        },
+        |world, ()| world.is_watched(),
+        World::all_is_told,
+    )
+}
+/// A program is ended while its news are on their way up. They still go to the top, though only as the word that some are lost, and no folder is held for it.
+#[test]
+fn an_ended_program_leaves_no_folder_behind() {
+    fn ends_after(names: usize) {
+        loom::model(move || {
+            let world = World::new();
+            deep(&world);
+            let open = in_e(&world, 'n').expect("it's free");
+            world.says(&open, LATER).expect("it goes");
+            world.is_watched();
+            let has_the_mark = true;
+            let closing = Closing::begins(&mut Ours(&world), open);
+            let mut closing = closing.expect("it takes the name along");
+            let written = world.removes(&mut closing, has_the_mark);
+            world.go_up_as_far(written, names);
+            closing.ends(&mut Ours(&world));
+            world.agrees();
+            moves_at_last(&world);
+            let heard = world.hears();
+            let is_whole = matches!(&heard[0], Heard::This(its) if its.way == "DE");
+            let is_lost = heard[0] == Heard::SomeAreLost;
+            assert!(
+                if names >= 2 { is_whole } else { is_lost },
+                "nobody hears what an ended program has done: {heard:?}"
+            );
+            world.is_empty()
+        })
+    }
+    (0..3).for_each(ends_after)
+}
+/// Whoever reads a log too late hears once that some news are lost, and then all that are still there.
+#[test]
+fn a_late_reader_hears_that_news_are_lost() {
+    loom::model(|| {
+        let world = World::new();
+        world.is_watched();
+        let called: Vec<char> = ('a'..).take(IN_A_LOG + 2).collect();
+        for called in &called {
+            let [written, _] = world.writes([Some((None, Says::New(*called))), None]);
+            assert!(written.is_some())
+        }
+        let mut heard = world.hears().into_iter();
+        assert_eq!(
+            heard.next(),
+            Some(Heard::SomeAreLost),
+            "nobody has said that news are lost"
+        );
+        for called in &called[2..] {
+            let its = Story {
+                way: String::new(),
+                says: Says::New(*called),
+            };
+            assert_eq!(heard.next(), Some(Heard::This(its)))
+        }
+        assert_eq!(heard.next(), None)
+    })
+}
+fn makes_and_closes(world: &World, folder: u64, called: char) {
+    let made = world.asks((folder, called), true, (claim(ALL), Leaves::AsItIs));
+    let Ok(Made::New(open)) = made else {
+        panic!("the name isn't free: {made:?}")
+    };
+    world.closes(open)
+}
+/// A file is new far down, and one of the folders above it gets no memory for a log. Whoever watches from the top hears that something is missing.
+#[test]
+fn without_memory_some_news_are_lost_and_that_is_told() {
+    fn is_made(has_no_room: u64, heard: &'static [Heard<&'static str>]) {
+        loom::model(move || {
+            let world = World::new();
+            deep(&world);
+            world.has_no_room_in(has_no_room);
+            world.is_watched();
+            makes_and_closes(&world, F, 'x');
+            world.agrees();
+            let all: Vec<_> = world.hears();
+            let all: Vec<_> = all
+                .iter()
+                .map(|heard| match heard {
+                    Heard::This(its) => Heard::This(its.way.as_str()),
+                    Heard::SomeAreLost => Heard::SomeAreLost,
+                })
+                .collect();
+            assert_eq!(
+                all, heard,
+                "nobody has said what is missing without memory in {has_no_room}"
+            );
+            world.is_empty()
+        })
+    }
+    for folder in [F, E, D] {
+        is_made(folder, &[Heard::SomeAreLost])
+    }
+    // The top has its log from whoever watches it.
+    is_made(ROOT, &[Heard::This("DEF")])
+}
+/// Two make a file in the same folder, and one on the way has no memory. One may take up what both have lost.
+#[test]
+fn two_who_lose_their_news_say_so() {
+    fn rows<const HAS_NO_ROOM: u64>() {
+        models(
+            |world| {
+                deep(world);
+                world.has_no_room_in(HAS_NO_ROOM);
+                world.is_watched();
+                ((), ())
+            },
+            |world, ()| makes_and_closes(world, E, 'x'),
+            |world, ()| makes_and_closes(world, E, 'y'),
+            |world| {
+                let heard = world.hears();
+                let all_are_lost = heard.iter().all(|it| *it == Heard::SomeAreLost);
+                assert!(
+                    all_are_lost && !heard.is_empty(),
+                    "nobody has said what is missing: {heard:?}"
+                )
+            },
+        )
+    }
+    rows::<E>();
+    rows::<D>()
+}
+/// A folder goes while the news of its last file are in it, and there is no memory for its own log or for that of the folder above.
+#[test]
+fn a_folder_that_goes_without_memory_says_that_news_are_lost() {
+    fn rows<const HAS_NO_ROOM: u64>() {
+        models(
+            |world| {
+                world.tree.lock().expect("nobody fails").all.push(There {
+                    folder: D,
+                    called: 'E',
+                    name: TheName {
+                        file: file(E),
+                        entry: Entry(E),
+                    },
+                });
+                let made = world.asks((E, 'x'), true, (claim(ALL), Leaves::SaysThatItGoes));
+                let Ok(Made::New(open)) = made else {
+                    panic!("the name is free: {made:?}")
+                };
+                world.has_no_room_in(HAS_NO_ROOM);
+                world.is_watched();
+                (open, ())
+            },
+            World::closes,
+            |world, ()| {
+                let folder = opens_in(world, D, 'E').expect("it's free");
+                let said = world.says(&folder, LATER);
+                assert!(matches!(
+                    said,
+                    Ok(()) | Err(NtStatus::STATUS_DIRECTORY_NOT_EMPTY)
+                ));
+                world.closes(folder)
+            },
+            World::all_is_told_or_lost,
+        )
+    }
+    rows::<E>();
+    rows::<D>()
+}
+/// There was no memory for a folder's log, and there is some for the next one who writes. What was lost comes first.
+#[test]
+fn a_log_that_comes_later_begins_with_the_loss() {
+    loom::model(|| {
+        let world = World::new();
+        deep(&world);
+        let open = opens_in(&world, D, 'k').expect("it's free");
+        world.is_watched();
+        let folder = world.tree.lock().expect("nobody fails").folder(D);
+        let writes = |room, called| {
+            let way = String::new();
+            let says = Says::New(called);
+            let half = (folder, Story { way, says });
+            news::writes(&mut Ours(&world), [room, None], [Some(half), None])[0]
+        };
+        let (lost, next) = (writes(None, 'x'), writes(Some(Box::default()), 'y'));
+        world.go_up(lost);
+        world.go_up(next);
+        let heard = world.hears();
+        assert_eq!(
+            heard.first(),
+            Some(&Heard::SomeAreLost),
+            "the loss comes first"
+        );
+        assert!(
+            matches!(&heard[1..], [Heard::This(its)] if its.says == Says::New('y')),
+            "{heard:?}"
+        );
+        world.closes(open);
+        world.is_empty()
+    })
+}
+/// Somebody else takes up what was lost, and then the folder gets a log in which nothing is yet. Whoever comes late with the old news goes on to the top.
+#[test]
+fn a_log_that_begins_anew_stops_nobody() {
+    loom::model(|| {
+        let world = World::new();
+        deep(&world);
+        let open = opens_in(&world, D, 'k').expect("it's free");
+        world.is_watched();
+        let folder = world.tree.lock().expect("nobody fails").folder(D);
+        let way = String::new();
+        let says = Says::New('x');
+        let half = Some((folder, Story { way, says }));
+        let [lost, _] = news::writes(&mut Ours(&world), [None, None], [half, None]);
+        world.go_up(lost);
+        let reader = Reader::begins(&mut Ours(&world), folder, Whole::No, Box::default());
+        world.go_up(lost);
+        reader.expect("there is room").ends(&mut Ours(&world));
+        assert_eq!(world.hears(), [Heard::SomeAreLost]);
+        world.closes(open);
+        world.is_empty()
+    })
 }
