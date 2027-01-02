@@ -23,7 +23,7 @@ use std::{
 
 /// Records as the standard library has them. The kernel's own list is measured with the table in `carrick-guest-nt`.
 #[derive(Debug)]
-struct Plain<K, V>(BTreeMap<K, V>);
+pub(super) struct Plain<K, V>(pub(super) BTreeMap<K, V>);
 impl<K: Ord + Copy, V> Records<K, V> for Plain<K, V> {
     type Room = ();
     type Left = V;
@@ -40,7 +40,7 @@ impl<K: Ord + Copy, V> Records<K, V> for Plain<K, V> {
         self.0.remove(key)
     }
 }
-struct Std;
+pub(super) struct Std;
 impl Lists for Std {
     type Files = Plain<TheFile, Openers>;
     type Names = Plain<TheName, NameRecord<Box<news::Log<Story>>>>;
@@ -53,13 +53,13 @@ impl news::Tells for Std {
 }
 /// What somebody hears who watches all from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Story {
+pub(super) struct Story {
     /// The folder, from the one in whose log this is.
-    way: String,
-    says: Says,
+    pub(super) way: String,
+    pub(super) says: Says,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Says {
+pub(super) enum Says {
     New(char),
     Gone(char),
     Is { was: char, is: char },

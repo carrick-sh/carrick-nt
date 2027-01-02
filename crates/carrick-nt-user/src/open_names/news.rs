@@ -369,7 +369,41 @@ pub fn writes<T: Table>(
     });
     written
 }
+/// Where somebody is in a folder's log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Looks {
+    folder: Option<TheName>,
+    from: Place,
+    since: When,
+}
+/// What is there, and the place behind it. `None` is something from before the watch.
+type Looked<L> = (Option<Heard<<L as Tells>::Tale>>, Place);
+impl Looks {
+    /// The next one up to these, if they are in that folder's log. It may be older than the watch.
+    pub(super) fn looks<T: Table>(self, table: &mut T, upto: Written) -> Option<Looked<T::Lists>> {
+        table.with(|all| {
+            let log = all.news(self.folder)?.log()?;
+            let mut from = self.from;
+            if upto.log != self.folder || from >= upto.upto {
+                return None;
+            }
+            let its = log.read(&mut from)?;
+            let is_new = its.when > self.since || wrong!(AWatchHearsOfWhatWasBefore);
+            Some((is_new.then_some(its.heard), from))
+        })
+    }
+}
 impl Reader {
+    pub(super) fn at(&self) -> Looks {
+        Looks {
+            folder: self.folder,
+            from: self.from,
+            since: self.since,
+        }
+    }
+    pub(super) fn is_at(&mut self, place: Place) {
+        self.from = place
+    }
     /// Somebody begins to watch a folder that they have open, and hears of what happens from now on. Without a record of it, it has gone.
     pub fn begins<T: Table>(
         table: &mut T,

@@ -377,6 +377,36 @@ impl Kept {
         self.len = end;
         Comes::AreKept(at)
     }
+    /// Something has happened, and nobody knows what. True if a read waits: it ends [without news](ReadEnds::WithoutNews). Otherwise the next one does, and nothing is kept until then.
+    pub fn loses(&mut self, waits: Option<UserLength>) -> bool {
+        if waits.is_none() {
+            self.are_lost = true;
+            self.len = NewsLen(0)
+        }
+        waits.is_some()
+    }
+    /// A read that is taken back had this end already. Its news are kept before all others. False if all are lost, because that is more than may be kept.
+    pub fn comes_back(&mut self, end: ReadEnds) -> bool {
+        let first = match end {
+            ReadEnds::With(len) => len,
+            ReadEnds::WithoutNews => {
+                self.loses(None);
+                return false;
+            }
+            // That is no news, and the next read hears it all the same.
+            ReadEnds::TakenBack | ReadEnds::Closed | ReadEnds::TheFolderGoes => return true,
+        };
+        let all = match self.len {
+            NewsLen(0) => first,
+            NewsLen(len) => NewsLen(first.next_place().0.saturating_add(len)),
+        };
+        if self.are_lost || all > self.most && !wrong!(NewsComeBackWithoutEnd) {
+            self.loses(None);
+            return false;
+        }
+        self.len = all;
+        true
+    }
     /// A read with so much room. It ends at once if there is something to hear, and with `None` it waits. Then nothing is kept any more.
     ///
     /// All that is kept goes into one read or is lost. It's never divided.
