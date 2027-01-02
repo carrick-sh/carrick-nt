@@ -102,6 +102,8 @@ type WatchRoom<L> = <<L as super::Lists>::Watches as Records<WatchKey, <L as Tel
 /// Who watches in the whole table, and the number of the last hold in which something was written.
 #[derive(Debug, Default)]
 pub(super) struct Watched {
+    /// How many watch at all.
+    count: u32,
     all_below_count: u32,
     last: When,
     next: WatchNr,
@@ -267,6 +269,12 @@ enum Goes {
 #[derive(Debug, PartialEq, Eq)]
 #[must_use = "the folder keeps its name until this ends"]
 pub struct Leaving(pub(super) TheName);
+impl Written {
+    /// Whether folders above hear of it too. Then whoever [takes it up](goes_up) needs their names.
+    pub fn goes_further(&self) -> bool {
+        self.goes == Goes::Up && self.log.is_some()
+    }
+}
 impl Leaving {
     /// The folder.
     pub fn folder(&self) -> TheName {
@@ -427,6 +435,11 @@ pub fn writes<T: Table>(
     });
     written
 }
+/// Whether anybody watches anything now. Whoever is about to make a change asks before it, because news take memory, and there is none to be had in the hold. Without news, somebody who begins
+/// to watch between the two hears that something is lost.
+pub fn anybody_watches(table: &mut impl Table) -> bool {
+    table.with(|all| all.watched.count != 0)
+}
 /// Where somebody is in a folder's log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Looks {
@@ -484,6 +497,7 @@ impl Reader {
             }
             log.readers_count = log.readers_count.saturating_add(1);
             let from = log.end;
+            all.watched.count = all.watched.count.saturating_add(1);
             if whole == Whole::Yes {
                 let count = &mut all.watched.all_below_count;
                 *count = count.saturating_add(1)
@@ -523,6 +537,7 @@ impl Reader {
             if let Some(log) = all.news(self.folder).and_then(|news| news.log_mut()) {
                 log.readers_count = log.readers_count.saturating_sub(1)
             }
+            all.watched.count = all.watched.count.saturating_sub(1);
             if self.whole == Whole::Yes {
                 let count = &mut all.watched.all_below_count;
                 *count = count.saturating_sub(1)
@@ -611,8 +626,8 @@ fn each_watch<T: Table>(
 pub fn goes_up<T: Table>(
     table: &mut T,
     its: Written,
-    mut called: impl FnMut(TheName) -> Option<Link<T::Lists>>,
-    mut room: impl FnMut() -> Option<<T::Lists as Tells>::Log>,
+    mut called: impl FnMut(&mut T, TheName) -> Option<Link<T::Lists>>,
+    mut room: impl FnMut(&mut T) -> Option<<T::Lists as Tells>::Log>,
     mut brings: impl FnMut(&mut T, <T::Lists as Tells>::Watch, Written),
 ) {
     let mut its = its;
@@ -621,7 +636,7 @@ pub fn goes_up<T: Table>(
         if its.goes == Goes::NoFurther {
             return;
         }
-        let (link, mut room) = (called(from), room());
+        let (link, mut room) = (called(table, from), room(table));
         if link.is_none() && wrong!(AnEndedProgramTellsNobody) {
             return;
         }

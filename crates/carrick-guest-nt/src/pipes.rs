@@ -769,7 +769,13 @@ where
     if let Object::Named(its) = &object
         && its.handled().goes_on
     {
-        is_one = cancel_operations(cx, me, its.clone(), None, Whose::TheProgram)?
+        let its = (its.hears().clone(), its.sides());
+        is_one = cancel_operations(cx, me, its, None, Whose::TheProgram)?
+    }
+    if let Object::File(its) = &object
+        && its.goes_on()
+    {
+        return cancels_what_goes_on(cx, me, object, None, Whose::TheProgram);
     }
     match &object {
         Object::Named(its) if is_one && its.listens(&mut cx.at) => return Ok(()),
@@ -815,7 +821,20 @@ fn cancels_what_goes_on<S: Sys>(
 ) -> Result<(), Early> {
     let is_one = match object {
         Object::Named(its) if its.handled().goes_on => {
-            cancel_operations(cx, me, its, record, whose)?
+            let sides = (its.hears().clone(), its.sides());
+            drop(its);
+            cancel_operations(cx, me, sides, record, whose)?
+        }
+        Object::File(its) if its.goes_on() => {
+            let listens = its.if_it_listens(&mut cx.at);
+            drop(its);
+            match listens {
+                Some(its) => {
+                    let sides = (its.hears.clone(), its.sides(&mut cx.at));
+                    cancel_operations(cx, me, sides, record, whose)?
+                }
+                None => false,
+            }
         }
         // Nothing goes on there.
         Object::Named(_)

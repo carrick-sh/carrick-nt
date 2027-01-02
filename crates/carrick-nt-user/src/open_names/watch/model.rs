@@ -93,14 +93,19 @@ impl Watching for Plays {
 /// A watch, for all who have it.
 #[derive(Clone)]
 pub(in super::super) struct AWatch(Arc<Mutex<Watch<Plays>>>);
-impl HasWatch for AWatch {
-    type Kind = Plays;
-    fn with<R>(&mut self, run: impl FnOnce(&mut Watch<Plays>) -> R) -> R {
+impl AWatch {
+    fn with<R>(&self, run: impl FnOnce(&mut Watch<Plays>) -> R) -> R {
         let mut watch = self.0.lock().expect("nobody fails");
         HAS_THE_LOCK.with(|has| has.set(true));
         let said = run(&mut watch);
         HAS_THE_LOCK.with(|has| has.set(false));
         said
+    }
+}
+impl<T> HasWatch<T> for AWatch {
+    type Kind = Plays;
+    fn with<R>(&self, _: &mut T, run: impl FnOnce(&mut Watch<Plays>) -> R) -> R {
+        AWatch::with(self, run)
     }
 }
 struct World {
@@ -152,7 +157,7 @@ impl AWatch {
     }
     /// Somebody has written these.
     pub(in super::super) fn hears(&self, table: &mut impl Table<Lists = Std>, its: Written) {
-        brings(&mut self.clone(), table, its, |tale, watches| {
+        brings(self, table, its, |_, tale, watches| {
             let (before, called, action) = match tale.says {
                 Says::New(called) => ("", called, Action::New),
                 Says::Gone(called) => ("-", called, Action::Gone),
@@ -180,12 +185,12 @@ impl AWatch {
         folder: Option<TheName>,
     ) -> bool {
         let all = table.with(|all| all.all_of(folder));
-        let at = self.clone().with(|its| its.at()).expect("it's open");
+        let at = self.with(|its| its.at()).expect("it's open");
         at.looks(table, all.expect("there is a log")).is_none()
     }
     /// The last handle goes.
     pub(in super::super) fn closes(&self, table: &mut impl Table) {
-        let (reader, _news) = self.clone().with(Watch::closes);
+        let (reader, _news) = self.with(Watch::closes);
         reader.expect("it's the last one").ends(table)
     }
     /// `Err` is a read that waits.
@@ -195,13 +200,16 @@ impl AWatch {
     fn asks_with(&self, room: UserLength) -> Result<Hears, Arc<Waiting>> {
         let waiting = Waiting::new();
         let door = Door(waiting.clone());
-        let asked = self
-            .clone()
-            .with(|its| its.asks(all_kinds(Whole::Yes), room, door));
+        let asked = self.with(|its| its.asks(all_kinds(Whole::Yes), room, door));
         match asked {
-            Asks::IsOver(end, _behind) => Ok(Hears::of(end)),
-            Asks::Waits => Err(waiting),
+            Asks::Begins(behind) => drop(behind),
             Asks::SomebodyWaits(_) => panic!("nobody else waits"),
+        }
+        // The operation's first try, in the call itself.
+        let first_try = *waiting.why.lock().expect("nobody fails");
+        match first_try {
+            Some(why) => Ok(self.is_over(why)),
+            None => Err(waiting),
         }
     }
     /// As the hidden thread does it.
@@ -211,7 +219,7 @@ impl AWatch {
             Why::Cancelled => Some(ReadEnds::TakenBack),
             Why::TheLastHandleHasGone => Some(ReadEnds::Closed),
         };
-        let (end, _behind) = self.clone().with(|its| its.is_over(otherwise));
+        let (end, _behind) = self.with(|its| its.is_over(otherwise));
         Hears::of(end)
     }
     pub(in super::super) fn reads(&self) -> Hears {
@@ -369,7 +377,7 @@ fn a_read_that_is_taken_back_loses_nothing() {
 #[test]
 fn a_folder_that_goes_ends_the_read() {
     two(
-        |world| drop(world.watch.clone().with(Watch::goes)),
+        |world| drop(world.watch.with(Watch::goes)),
         |world| assert_eq!(world.watch.reads(), Hears::Ends(ReadEnds::TheFolderGoes)),
         |world| assert_eq!(world.watch.reads(), Hears::Ends(ReadEnds::TheFolderGoes)),
     )
@@ -380,7 +388,7 @@ fn the_last_news_meet_the_end_of_the_folder() {
     two(
         |world| {
             world.is_new('x');
-            drop(world.watch.clone().with(Watch::goes))
+            drop(world.watch.with(Watch::goes))
         },
         |world| {
             let heard = world.watch.reads();
@@ -399,12 +407,9 @@ fn an_ended_program_still_opens_the_door() {
     two(
         |world| {
             let written = world.writes('x');
-            brings(
-                &mut world.watch.clone(),
-                &mut Names(world),
-                written,
-                |_, _| Spelt::SomeAreLost,
-            )
+            brings(&world.watch, &mut Names(world), written, |_, _, _| {
+                Spelt::SomeAreLost
+            })
         },
         |world| assert_eq!(world.watch.reads(), Hears::Ends(ReadEnds::WithoutNews)),
         |world| world.watch.has_no_news(),
@@ -424,7 +429,7 @@ fn the_last_handle_goes_as_news_come() {
             if let Err(waiting) = &asked {
                 waiting.ends(Why::TheLastHandleHasGone)
             }
-            let (reader, _news) = world.watch.clone().with(Watch::closes);
+            let (reader, _news) = world.watch.with(Watch::closes);
             reader.expect("it's the last one").ends(&mut Names(world));
             let heard = match asked {
                 Ok(heard) => heard,
@@ -438,7 +443,7 @@ fn the_last_handle_goes_as_news_come() {
         },
         |world| {
             assert!(world.may_write('y').is_none(), "nobody watches any more");
-            let is_empty = world.watch.clone().with(|its| its.news.is_empty());
+            let is_empty = world.watch.with(|its| its.news.is_empty());
             assert!(is_empty, "news have come after the last handle")
         },
     )
@@ -454,7 +459,6 @@ fn only_one_read_waits() {
         let door = Door(Waiting::new());
         let second = world
             .watch
-            .clone()
             .with(|its| its.asks(all_kinds(Whole::Yes), ROOM, door));
         assert!(
             matches!(second, Asks::SomebodyWaits(_)),
@@ -522,15 +526,27 @@ fn a_read_with_less_room_hears_that_news_are_lost() {
         let world = World::new();
         world.is_new('x');
         world.is_new('y');
-        let (waiting, short) = (Waiting::new(), UserLength::new(LEN.0));
-        let asked = {
-            let door = Door(waiting);
-            (world.watch.clone()).with(|its| its.asks(all_kinds(Whole::Yes), short, door))
-        };
-        let Asks::IsOver(end, _behind) = asked else {
+        let Ok(heard) = world.watch.asks_with(UserLength::new(LEN.0)) else {
             panic!("news are kept, and a read waits")
         };
-        assert_eq!(Hears::of(end), Hears::Ends(ReadEnds::WithoutNews));
+        assert_eq!(heard, Hears::Ends(ReadEnds::WithoutNews));
         world.watch.has_no_news()
+    })
+}
+/// A read has found news, and is taken back before its call has tried the door. The next one hears them.
+#[test]
+fn a_read_that_finds_news_and_is_taken_back_loses_nothing() {
+    loom::model(|| {
+        let world = World::new();
+        world.is_new('x');
+        let door = Door(Waiting::new());
+        let asked = world
+            .watch
+            .with(|its| its.asks(all_kinds(Whole::Yes), ROOM, door));
+        assert!(matches!(asked, Asks::Begins(_)), "nobody else waits");
+        drop(asked);
+        let heard = world.watch.is_over(Why::Cancelled);
+        assert_eq!(heard, Hears::Ends(ReadEnds::TakenBack));
+        assert_eq!(world.watch.hears_of(1), ["x"])
     })
 }

@@ -175,6 +175,9 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **The rules for names, deletes, times, marks, lengths and bytes of files are there, and for who hears of a change** (`rename_rules.json`, `delete_rules.json`, `time_rules.json`, `write_rules.json`, `copy_rules.json`, `folder_changes.json`), and all but those for who hears of a change are in use. These are other than on Windows, or may be, on purpose:
   - A folder keeps its file number if `MoveFileExW` is to put it into itself. Both refuse with error 87, but on Windows the folder has another number afterwards. The number says which file it is, nothing has happened to the folder, and by a handle Windows keeps the number too.
   - Between two calls of `ReadDirectoryChangesW`, at most 64 KiB of news are kept for an open folder. If the first call has less room, that is the most. The number is ours, and nobody has asked Windows with more than 4,096 bytes. If more has happened, the next call says 0 bytes and no error, as on Windows, and the program has to look for itself.
+    - A program that watches one folder alone can hear that too because of very much that has happened further down. Windows may not do that, and nobody has asked it.
+    - News that no call has read yet have a limit like all else that the kernel keeps. Beyond it the next call says 0 bytes too.
+    - **`ReadDirectoryChangesW` isn't there yet.** The kernel can tell a program of new files and folders, and not yet of those that go, move or change.
 - **`NtSetInformationFile` knows six classes:** 4 for times and marks, 10 and 65 for another name, 13 and 64 for a delete, and 20 for a length. All are there, in `C:\t`. Elsewhere nobody gets that right, so a good call ends with `0xc0000022`. Every other class up to 80 says that nobody has written it (`0xc0000002`), and so do all six for a pipe, for `NUL` and for a program's input and output. If a program makes two mistakes at once, we look at the class, the length, the handle and its rights, in the order of Windows (`copy_rules.json`).
 - **`CopyFileW` copies a file into `C:\t` with its bytes, its marks and the time of its last write** (`copy_rules.json`). If the disk is full in the middle of a copy, it says 112, and a part of the second file is there. Nobody has asked Windows what is left then. `CreateHardLinkW` says what is wrong with a call, and then error 5, where Windows would do it. So does `MoveFileExW` for everything outside of `C:\t`. These are the differences:
   - Outside of `C:\t`, `MoveFileExW` says 5 if a folder is to go into itself, and 3 if a file is where a folder should be. Windows says 87 to both (`rename_rules.json`), and so do we in `C:\t`.
@@ -384,7 +387,7 @@ A program can make a socket, give it an address and ask what it remembers. Nobod
   about both.
 
 ## Completion ports
-- **Of files only a pipe with a name can be bound to a port,** if its handle was made for reads and writes that go on after their calls. For any other file `CreateIoCompletionPort` says error 1: nobody has written that, and nothing goes on there.
+- **Of files only a pipe with a name and a folder can be bound to a port,** if the handle was made for calls that go on after they come back. For any other file `CreateIoCompletionPort` says error 1: nobody has written that, and nothing goes on there.
 - **The number of threads that a port lets run has no effect.** All that find a packet run. Nobody counts yet how many of a port's threads are running.
 - **Of several threads that wait, the one that has waited longest goes first.** Microsoft's page promises the one that came last, and Windows did so (`completion_port_threads.json`). The kernel under us has one queue for all waits, and it's in this order. Every packet reaches one thread all the same.
 - **The ports of a container hold 65,536 packets at most, all of them together.** Microsoft names no limit. For one more `PostQueuedCompletionStatus` says `ERROR_NO_SYSTEM_RESOURCES`, as it does if the machine has no memory left.
@@ -412,6 +415,7 @@ We chose these, and real Windows may do something else.
 - `DUPLICATE_CLOSE_SOURCE` closes the first handle also if there is no copy, as Microsoft's page says.
 - A copy of a program's handle has the right to end it if `DuplicateHandle` asks for that, also if the first one hasn't. Microsoft's page says that a copy can have more rights in some cases, and Go ends a child that way.
 - `CreateProcessW` with a list that names one handle twice says error 87.
+- A second `NtNotifyChangeDirectoryFile` by a handle whose first one still waits says `0xc0000002`, which is ours: nobody has written it. Microsoft's pages don't say what Windows does.
 - `DuplicateHandle` with `DUPLICATE_CLOSE_SOURCE` and null for the other program closes the handle and says yes, also if there was no such handle. Windows was asked only about one that was there (`child_rules.json`).
 - Rights such as `MAXIMUM_ALLOWED` and `GENERIC_ALL` don't bring any other right along. Windows was asked only about handles that were opened to look, to wait or to change something.
 - `OpenProcess` says error 87 for the number of a program that is over, also while somebody still has a handle of it. It says the same for a number that is no multiple of 4.

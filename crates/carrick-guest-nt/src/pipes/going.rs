@@ -26,7 +26,7 @@ use carrick_wire::low_half;
 ///
 /// Bare: a handle, whose lowest bit may say that no packet should come. A handle never means anything by that bit.
 #[inline(never)]
-fn event<S: Sys>(
+pub(crate) fn event<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
     handle: u64,
@@ -85,6 +85,7 @@ where
         does,
         side: end.side.ok_or(Early::Unwritten)?,
         between: Some(end.between),
+        news: None,
         memory,
         record: Record(what.block),
         block,
@@ -135,7 +136,7 @@ fn end<S: Sys>(cx: &mut Cx<'_, S>, its: &Sided<S>, does: Does) -> Option<End<S>>
             between: end.between().clone(),
             is_broken: end.is_broken(&mut cx.at),
         }),
-        Does::Reads | Does::Meets => its.reads().map(|end| End {
+        Does::Reads | Does::Meets | Does::Watches => its.reads().map(|end| End {
             side: end.side().cloned(),
             between: end.between().clone(),
             is_broken: false,
@@ -150,7 +151,7 @@ fn memory<S: Sys>(cx: &mut Cx<'_, S>, what: &OnTheStack, does: Does) -> Result<U
     if len > 0 {
         match does {
             Does::Writes => probe(cx, what.buffer, len)?,
-            Does::Reads | Does::Meets => has_room(cx, what.buffer, len)?,
+            Does::Reads | Does::Meets | Does::Watches => has_room(cx, what.buffer, len)?,
         }
     }
     Ok(memory)
@@ -182,6 +183,7 @@ pub(crate) fn meet<S: Sys>(
         does: Does::Meets,
         side: side.ok_or(Early::Unwritten)?,
         between: None,
+        news: None,
         memory: nothing,
         record: Record(at),
         block,
@@ -201,6 +203,10 @@ pub(crate) fn has_modes<S: Sys>(
     let modes = u8::try_from(low_half(modes)).map_err(|_| NtStatus::STATUS_INVALID_PARAMETER)?;
     match (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))? {
         Object::Named(its) => Ok(its.hears().has_modes(&mut cx.at, modes)?),
+        Object::File(its) if its.goes_on() => {
+            let its = its.listens(cx, me)?;
+            Ok(its.hears.has_modes(&mut cx.at, modes)?)
+        }
         Object::Input(_)
         | Object::Output(_)
         | Object::File(_)
