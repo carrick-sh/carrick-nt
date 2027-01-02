@@ -78,4 +78,10 @@ carrick_wire::mistakes! {
     AReadOutlivesItsFolder => ["carrick-nt-user open_names::watch::model::a_folder_that_goes_ends_the_read" says "deadlock"];
     /// Whoever brings news has taken the door out of the watch, and is ended before it's open.
     AnEndedProgramOpensNoDoor => ["carrick-nt-user open_names::watch::model::an_ended_program_still_opens_the_door" says "deadlock"];
+    /// Somebody begins to watch, and doesn't look for what came between that and being found.
+    WhoeverComesDoesntLook => ["carrick-nt-user open_names::model::whoever_begins_to_watch_misses_nothing" says "news lie in the log"];
+    /// Any number of programs may watch a folder.
+    AnyNumberWatches => ["carrick-nt-user open_names::model::no_more_watch_than_may" says "one more than may be watches"];
+    /// News that went no further than their folder go up with the next ones.
+    OldNewsGoUpLater => ["carrick-nt-user open_names::model::old_news_dont_go_up_later" says "only this is new"];
 }

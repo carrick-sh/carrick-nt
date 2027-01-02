@@ -72,16 +72,39 @@ impl<T> Entry<T> {
 #[derive(Debug, PartialEq, Eq)]
 #[must_use = "it counts until it ends"]
 pub struct Reader {
+    nr: WatchNr,
     folder: Option<TheName>,
     whole: Whole,
     from: Place,
     since: When,
 }
+/// So many watch one folder at most.
+///
+/// Bare: a count.
+pub const OF_A_FOLDER: u32 = 64;
+/// So many of a container's watches hear of all below their folder at most.
+///
+/// Bare: a count.
+pub const OF_ALL_BELOW: u32 = 64;
+/// Which watch. No other one ever has the same.
+///
+/// Bare: a count of watches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WatchNr(u64);
+impl WatchNr {
+    fn after(self) -> WatchNr {
+        WatchNr(self.0.saturating_add(1))
+    }
+}
+/// By this a folder's watches are found, one after the other.
+pub type WatchKey = (Option<TheName>, WatchNr);
+type WatchRoom<L> = <<L as super::Lists>::Watches as Records<WatchKey, <L as Tells>::Watch>>::Room;
 /// Who watches in the whole table, and the number of the last hold in which something was written.
 #[derive(Debug, Default)]
 pub(super) struct Watched {
     all_below_count: u32,
     last: When,
+    next: WatchNr,
 }
 /// The news of one folder, the last ones only.
 #[derive(Debug)]
@@ -216,6 +239,8 @@ impl<G: DerefMut<Target = Log<T>>, T: Clone> News<G> {
 }
 /// What a table needs for its news.
 pub trait Tells {
+    /// Somebody who watches, as whoever has news finds them.
+    type Watch: Clone;
     /// What is told.
     type Tale: Tale;
     /// A log, and its memory.
@@ -230,6 +255,13 @@ type Gone<L> = Option<EntryOf<L>>;
 pub struct Written {
     log: Option<TheName>,
     upto: Place,
+    goes: Goes,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Goes {
+    Up,
+    /// Nobody watches all below a folder, so only its own folder hears of it.
+    NoFurther,
 }
 /// A name has gone from this folder, which keeps its own name until [the news are up](Leaving::ends).
 #[derive(Debug, PartialEq, Eq)]
@@ -266,6 +298,20 @@ impl<L: super::Lists> OpenNames<L> {
             Some(name) => self.names.find(&name.key()).map(|its| &mut its.news),
         }
     }
+    /// All that is in a folder's log so far.
+    pub(super) fn all_of(&mut self, folder: Option<TheName>) -> Option<Written> {
+        let upto = self.news(folder)?.end();
+        let goes = Goes::NoFurther;
+        Some(Written {
+            log: folder,
+            upto,
+            goes,
+        })
+    }
+    fn next_watch(&self, of: Option<TheName>, from: WatchNr) -> Option<(WatchNr, L::Watch)> {
+        let ((folder, nr), watch) = self.watches.starting_at(&(of, from))?;
+        (*folder == of).then(|| (*nr, watch.clone()))
+    }
     /// Without room only the word that [some are lost](News::SomeAreLost) is written.
     fn writes(
         &mut self,
@@ -280,6 +326,7 @@ impl<L: super::Lists> OpenNames<L> {
         let written = Written {
             log: folder,
             upto: news.end(),
+            goes: Goes::Up,
         };
         (Some(written), old)
     }
@@ -311,6 +358,7 @@ impl<L: super::Lists> OpenNames<L> {
         let written = Written {
             log: above,
             upto: end.unwrap_or_default(),
+            goes: Goes::Up,
         };
         (Step::Up(written), old)
     }
@@ -361,7 +409,17 @@ pub fn writes<T: Table>(
             }
             let heard = Heard::This(tale);
             let (written, old) = all.writes(folder, room, Entry { when, heard });
-            (written.filter(|_| goes_up), old)
+            if !goes_up {
+                if let Some(log) = all.news(folder).and_then(|news| news.log_mut())
+                    && !wrong!(OldNewsGoUpLater)
+                {
+                    // Whoever begins to watch from further up isn't to hear of it, also not that it's lost.
+                    log.up = log.end
+                }
+                let goes = Goes::NoFurther;
+                return (written.map(|its| Written { goes, ..its }), old);
+            }
+            (written, old)
         };
         let (first, old) = writes(first, one);
         let (second, older) = writes(second, other);
@@ -413,24 +471,37 @@ impl Reader {
     ) -> Result<Reader, NtStatus> {
         let mut room = Some(room);
         table.with(|all| {
+            let all_below_count = all.watched.all_below_count;
             let news = all.news(folder).ok_or(NtStatus::STATUS_DELETE_PENDING)?;
             news.has_a_log(&mut room);
             let log = news
                 .log_mut()
                 .ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)?;
+            let are_too_many = log.readers_count >= OF_A_FOLDER
+                || whole == Whole::Yes && all_below_count >= OF_ALL_BELOW;
+            if are_too_many && !wrong!(AnyNumberWatches) {
+                return Err(NtStatus::STATUS_INSUFFICIENT_RESOURCES);
+            }
             log.readers_count = log.readers_count.saturating_add(1);
             let from = log.end;
             if whole == Whole::Yes {
                 let count = &mut all.watched.all_below_count;
                 *count = count.saturating_add(1)
             }
+            let nr = all.watched.next;
+            all.watched.next = nr.after();
             Ok(Reader {
+                nr,
                 folder,
                 whole,
                 from,
                 since: all.watched.last,
             })
         })
+    }
+    /// By this the table [finds](is_found) its watch.
+    pub fn key(&self) -> WatchKey {
+        (self.folder, self.nr)
     }
     /// What is next for it. `None` if there is nothing yet.
     pub fn reads<T: Table>(&mut self, table: &mut T) -> Option<Heard<<T::Lists as Tells>::Tale>> {
@@ -447,7 +518,8 @@ impl Reader {
     }
     /// It doesn't watch any more.
     pub fn ends(self, table: &mut impl Table) {
-        table.with(|all| {
+        let _left = table.with(|all| {
+            let left = all.watches.take(&(self.folder, self.nr));
             if let Some(log) = all.news(self.folder).and_then(|news| news.log_mut()) {
                 log.readers_count = log.readers_count.saturating_sub(1)
             }
@@ -455,7 +527,8 @@ impl Reader {
                 let count = &mut all.watched.all_below_count;
                 *count = count.saturating_sub(1)
             }
-        })
+            left
+        });
     }
 }
 /// What a folder needs to hand over its own news if it goes. It's made before the hold, and dropped after it.
@@ -504,15 +577,50 @@ impl<L: super::Lists> OpenNames<L> {
         None
     }
 }
+/// From here on whoever has news finds this watch. What was written since its reader began is to be brought to it by whoever has made it.
+pub fn is_found<T: Table>(
+    table: &mut T,
+    key: WatchKey,
+    room: WatchRoom<T::Lists>,
+    watch: <T::Lists as Tells>::Watch,
+) -> Option<Written> {
+    table.with(|all| {
+        all.watches.put(room, key, watch);
+        let (folder, _) = key;
+        all.all_of(folder)
+    })
+}
+/// Whoever watches the folder in whose log these are, one after the other. Nobody holds a lock.
+///
+/// A watch that comes meanwhile isn't among them: it [looks for itself](is_found).
+fn each_watch<T: Table>(
+    table: &mut T,
+    its: Written,
+    brings: &mut impl FnMut(&mut T, <T::Lists as Tells>::Watch, Written),
+) {
+    let (mut from, end) = (WatchNr::default(), table.with(|all| all.watched.next));
+    while let Some((nr, watch)) = table.with(|all| all.next_watch(its.log, from)) {
+        if nr >= end {
+            return;
+        }
+        from = nr.after();
+        brings(table, watch, its)
+    }
+}
 /// Somebody's news go up to the top, and all that were written before them. Nobody holds a lock. All folders on the way know that something in them is open, or is [leaving](Leaving).
 pub fn goes_up<T: Table>(
     table: &mut T,
     its: Written,
     mut called: impl FnMut(TheName) -> Option<Link<T::Lists>>,
     mut room: impl FnMut() -> Option<<T::Lists as Tells>::Log>,
+    mut brings: impl FnMut(&mut T, <T::Lists as Tells>::Watch, Written),
 ) {
     let mut its = its;
+    each_watch(table, its, &mut brings);
     while let Some(from) = its.log {
+        if its.goes == Goes::NoFurther {
+            return;
+        }
         let (link, mut room) = (called(from), room());
         if link.is_none() && wrong!(AnEndedProgramTellsNobody) {
             return;
@@ -528,7 +636,10 @@ pub fn goes_up<T: Table>(
         let (step, _old) = table.with(|all| all.steps_up((from, its.upto), link, &mut room));
         match step {
             Step::OneMore => {}
-            Step::Up(next) => its = next,
+            Step::Up(next) => {
+                its = next;
+                each_watch(table, its, &mut brings)
+            }
             Step::NobodyIsAbove => return,
         }
     }
