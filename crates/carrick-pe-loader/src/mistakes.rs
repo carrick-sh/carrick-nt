@@ -61,9 +61,9 @@ carrick_wire::mistakes! {
     /// A list goes on in the next section, which lies right behind it in memory, and nobody looks there.
     AListEndsWithItsSection => ["carrick-nt each_file_starts_or_is_refused_as_on_windows" says "a list of names fills the page, and a 0 is in the next section"];
     /// The import directory says that its size is 0, and nobody looks at what is there.
-    NoSizeIsNoImports => ["carrick-nt each_file_starts_or_is_refused_as_on_windows" says "two libraries, and the directory's size is 0"];
+    NoSizeIsNoImports => ["carrick-pe-loader a_list_of_imports_needs_no_size" says "the directory's size is 0"];
     /// A section says that it has no size, and nobody loads its bytes.
-    NoSizeIsNoSection => ["carrick-nt each_file_starts_or_is_refused_as_on_windows" says "a section says that it has no size, and has bytes in the file"];
+    NoSizeIsNoSection => ["carrick-pe-loader a_section_without_a_size_has_its_bytes" says "a section says that it has no size"];
     /// A place in the heads is moved. Windows refuses such a table.
     ThePlaceIsInTheHeads => ["carrick-pe-loader a_place_in_the_heads_is_refused" says "a place in the heads was moved"];
     /// Zeros behind the last block are taken for the end of the table.
