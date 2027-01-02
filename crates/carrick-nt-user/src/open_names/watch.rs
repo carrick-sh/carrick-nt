@@ -15,7 +15,7 @@ use carrick_wire::wrong;
 use core::mem::{replace, take};
 
 #[cfg(test)]
-mod model;
+pub(super) mod model;
 
 /// What one record says to somebody: no change has more news.
 ///

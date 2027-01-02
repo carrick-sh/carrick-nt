@@ -152,6 +152,8 @@ pub trait Lists: Sized + news::Tells {
     type Names: Records<TheName, NameRecord<Self::Log>>;
     /// Each open.
     type Opens: Records<OpenNr, OpenRecord>;
+    /// Who watches which folder.
+    type Watches: Records<news::WatchKey, Self::Watch>;
 }
 type Room<R, K, V> = <R as Records<K, V>>::Room;
 type Left<R, K, V> = <R as Records<K, V>>::Left;
@@ -206,6 +208,7 @@ pub struct OpenNames<L: Lists> {
     /// The news of the top, which has no record.
     top: News<L::Log>,
     watched: news::Watched,
+    watches: L::Watches,
 }
 /// The table and its lock, as whoever asks can have it at that moment.
 pub trait Table {
@@ -499,7 +502,13 @@ impl<L: Lists> OpenNames<L> {
     /// Nobody has anything open. There can be so many opens at once.
     ///
     /// Bare: a count.
-    pub fn none(files: L::Files, names: L::Names, opens: L::Opens, most: u32) -> OpenNames<L> {
+    pub fn none(
+        files: L::Files,
+        names: L::Names,
+        opens: L::Opens,
+        watches: L::Watches,
+        most: u32,
+    ) -> OpenNames<L> {
         OpenNames {
             files,
             names,
@@ -509,6 +518,7 @@ impl<L: Lists> OpenNames<L> {
             ever: 0,
             top: News::Nothing,
             watched: news::Watched::default(),
+            watches,
         }
     }
     /// Nobody has anything open.

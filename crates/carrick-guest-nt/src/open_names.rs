@@ -9,7 +9,7 @@ use crate::{
 use carrick_files::{FileId, HasNames, Kind, Node, Refused, Seen, SeenNode, Stamps};
 use carrick_mem::{Map, Sys, TakeError, Vacant};
 use carrick_nt_abi::FileMarks;
-use carrick_nt_user::open_names::news::{Log, Tale, Tells};
+use carrick_nt_user::open_names::news::{Log, Tale, Tells, WatchKey};
 use carrick_nt_user::{
     Openers,
     changes::{Mapped, What},
@@ -65,6 +65,7 @@ impl<S: Sys> Lists for Ours<S> {
     type Files = List<TheFile, Openers, S>;
     type Names = List<TheName, NameRecord<Self::Log>, S>;
     type Opens = List<OpenNr, OpenRecord, S>;
+    type Watches = List<WatchKey, NoWatch, S>;
 }
 /// Nobody can watch a folder yet, so there is nothing to tell, and no name has a log.
 #[derive(Clone, Copy, Debug)]
@@ -89,7 +90,11 @@ impl DerefMut for NoLog {
         match *self {}
     }
 }
+/// Nobody has one.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NoWatch {}
 impl<S: Sys> Tells for Ours<S> {
+    type Watch = NoWatch;
     type Tale = NoNews;
     type Log = NoLog;
 }
@@ -121,6 +126,7 @@ impl<S: Sys> OfContainer<S> {
     /// Bare: a count.
     pub(crate) fn none(most: u32) -> OfContainer<S> {
         OfContainer(OpenNames::none(
+            List(Map::new()),
             List(Map::new()),
             List(Map::new()),
             List(Map::new()),
