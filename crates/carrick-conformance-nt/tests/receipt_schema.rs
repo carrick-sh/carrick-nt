@@ -59,6 +59,7 @@ fn test_roundtrip_serialization() {
         os: "Windows Server 2025 Datacenter".to_string(),
         build: "10.0.26100.1742".to_string(),
         container_image: "mcr.microsoft.com/windows/nanoserver:ltsc2025".to_string(),
+        user: None,
     };
 
     let source = b"// source code";

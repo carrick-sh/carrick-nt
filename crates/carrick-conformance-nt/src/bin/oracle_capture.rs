@@ -9,7 +9,7 @@ use carrick_conformance_nt::harness::{
 };
 #[cfg(carrick_planted)]
 use carrick_conformance_nt::mistakes;
-use carrick_conformance_nt::programs::folder;
+use carrick_conformance_nt::programs::{folder, who_starts};
 use carrick_conformance_nt::runs::{agreed, in_one_line};
 use carrick_wire::wrong;
 use clap::Parser;
@@ -119,6 +119,8 @@ fn main() -> ExitCode {
     let output = args.output;
     config.app_args = args.app_args;
     config.env_vars = args.env_vars;
+    let file = config.binary_path.file_name().unwrap_or_default();
+    config.user = who_starts(&file.to_string_lossy());
 
     if args.dry_run {
         let plan = generate_execution_plan(&config);
@@ -126,6 +128,7 @@ fn main() -> ExitCode {
         println!("Target test:    {}", config.test_name);
         println!("Local binary:   {}", config.binary_path.display());
         println!("Pinned image:   {}", plan.pinned_image);
+        println!("Started by:     {}", config.user);
         println!("Image rationale: {}\n", plan.image_rationale);
         println!("1. Stage files to Windows host via SCP:");
         println!("   {}\n", plan.scp_command);

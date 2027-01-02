@@ -1007,7 +1007,14 @@ pub const FILE_LOCKS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/file_locks",
     kind: Kind::Program,
 };
+/// What a link by name is (`CreateSymbolicLinkW`), and a junction: where it leads, what each look says of it, what happens to it, and who hears of it.
+pub const FILE_LINKS: Kept = Kept {
+    file: "file_links.exe",
+    package: "crates/carrick-conformance-nt/fixtures/file_links",
+    kind: Kind::Program,
+};
 pub const ALL: &[Kept] = &[
+    FILE_LINKS,
     FILE_LOCKS,
     STARTS_ONE,
     FULL_JOB,
