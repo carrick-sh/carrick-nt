@@ -64,7 +64,7 @@ enum Tells {
     OnlyTheCode,
     TheEnd,
 }
-/// Who starts the program: the machine, or another program. Then the host lays nothing out, and the new program finds its libraries itself.
+/// Who starts the program: the machine, or another program. Then the host hasn't looked at its files, and the new program hears by itself what is wrong with them.
 #[derive(Clone, Copy, PartialEq)]
 enum By {
     TheMachine,
