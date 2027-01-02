@@ -400,6 +400,7 @@ A program can make a socket, give it an address and ask what it remembers. Nobod
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
+- `SystemTimeToTzSpecificLocalTime` without a zone says what time it is on UTC, because our machine is there. For a summer without a year it takes the year that it is in the zone without summer time. Nobody has asked about a summer that begins or ends right at New Year, where that could make a difference, nor about a day of the week above 7.
 - `CancelSynchronousIo` doesn't wait until the call has ended, as Microsoft's page says. So it comes back at once also if that thread is suspended, and the call ends when the thread goes on. A handle needs the right `THREAD_TERMINATE`, also as that page says, and a thread of another program can be meant.
 - `CancelSynchronousIo` can say yes to a call that then ends well, if it did so at the same moment. Microsoft's page allows that. A flush can do it also if its thread was suspended while the last byte was read.
 - A flush that is cancelled says error 995, and a handle that can only read says error 5 to a flush. If the other side has gone before the flush begins, the flush says yes if all was read, and error 109 if not.
@@ -572,6 +573,9 @@ No program on our way needs one of these. The libraries of Go and Rust use none 
 
 **Texts** (`text_rules.json`)
 - `WideCharToMultiByte` refuses a program's own letter for what can't be written, with error 87. Windows takes it, and says that it wasn't used.
+
+**What time it is elsewhere** (`zones_and_sids.json`)
+- The first `SystemTimeToTzSpecificLocalTime` of a program works on Windows and still sets the last error to 0. Ours leaves it as it is, as each later one does.
 
 **Which letters are the same but for their size** (`node_small.json`)
 - `CompareStringOrdinal` and names of files take this from Rust's table, which follows a new Unicode. Windows' table is older, and it has some pairs that Rust writes with two letters. So rare letters differ, above all those of scripts that have got two sizes lately: Georgian and Cherokee, for example. The recording names each stretch of letters where that is so, with the neighbours next to it. We build no table of our own for that, because no program on our way needs one.
