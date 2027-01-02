@@ -3,7 +3,7 @@ use crate::{
     budget::{Amount, Budget, NoRecord},
     clock::Face,
     door, exception,
-    files::{CurrentFolder, File, Folders, TheFolder, news::AllNews},
+    files::{self, CurrentFolder, File, Folders, TheFolder, news::AllNews},
     handlers::Handlers,
     jobs::{self, Job},
     life::ThreadLife,
@@ -253,7 +253,7 @@ pub(crate) struct BeginsWith<S: Sys> {
     /// Its maker's, too.
     pub(crate) memory: TheFolder<S>,
     pub(crate) exceptions: UserVa,
-    /// Its own handle of the file that it reads itself, or null: all of it is in its list.
+    /// Its own handle of the file that it reads itself, or null: all of it is in its list. The first program gets one only as it loads ([`files::opens_the_first`]).
     pub(crate) file: NtHandle,
     /// When its first thread takes its first step.
     pub(crate) starts: Starts,
@@ -480,7 +480,11 @@ where
         if let (None, Some(root)) = (&self.process.maker, image) {
             self.process.grows(cx, root)?
         }
-        let begins = (self.number, self.process.file);
+        let its_file = match (&self.process.maker, image) {
+            (None, Some(root)) => files::opens_the_first(cx, self, root)?,
+            _ => self.process.file,
+        };
+        let begins = (self.number, its_file);
         load::load(cx, (payload, image.as_ref()), regions, begins, clock)?;
         // Its last thread takes it out again, and that is this one or a later one.
         let its = object.clone();

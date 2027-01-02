@@ -1,5 +1,5 @@
 use super::*;
-use crate::small::{Does, ENTERS, LEAVES, Small, library, program};
+use crate::small::{ENTERS, LEAVES, Small, program};
 
 use crate::launch::MOST;
 use crate::libraries::Ours;
@@ -24,9 +24,8 @@ fn right(file: &[u8]) -> Vec<u8> {
     first(file, &Parameters::default()).expect("it can start")
 }
 /// The parts that lie where this file does, with what the file says of each of its sections.
-fn sections(file: &[u8], at: Option<u64>) -> Vec<(u64, u32)> {
-    let headers = PeHeaders::parse(file).expect("a program");
-    let at = at.unwrap_or(headers.optional.image_base);
+fn sections(file: &[u8], at: u64) -> Vec<(u64, u32)> {
+    let headers = PeHeaders::parse(file).expect("a library");
     let sections = headers.sections.iter();
     sections
         .map(|its| (at + u64::from(its.virtual_address.0), its.characteristics))
@@ -45,31 +44,14 @@ fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadPro
     let its = super::laid_out(file, &more, Gaps::default());
     its.map(|(layout, bytes, _)| (layout, bytes))
 }
-/// Names in a file can be long, and several can share their letters. What the program may say about them stays short, and has each library's name once.
 #[test]
-fn last_words_are_short() {
-    let lacks = |function: String| MissingFunction {
-        library: "l".repeat(1000),
-        function,
-    };
-    let missing = [lacks("a".repeat(1000)), lacks("b".repeat(200))];
-    let (list, ..) = list_of(vec![], &[], &missing).expect("there is room");
-    let text = String::from_utf8_lossy(&list.bytes);
-    let of = |letter| text.matches(letter).count();
-    let says = |name: String| text.contains(&format!(": {name} was called"));
-    assert!(says("a".repeat(200) + "..."), "a long name isn't cut");
-    assert!(says("b".repeat(200)), "this one isn't long");
-    assert_eq!(of(&*"l".repeat(200)), 1, "a library's name is there twice");
-}
-#[test]
-fn every_part_of_a_file_lies_where_its_section_does() {
+fn every_part_of_our_libraries_lies_where_its_section_does() {
     let all = right(&hello());
     let image = Image::read(&all).expect("an image");
     let parts: Vec<_> = image.parts().collect();
     let mut known = 0;
-    let ours = OURS.iter().map(|its| (its.file.to_vec(), Some(its.at)));
-    for (file, at) in ours.chain([(kept("hello_console.exe"), None)]) {
-        let sections = sections(&file, at);
+    for its in &OURS {
+        let sections = sections(its.file, its.at);
         assert!(!sections.is_empty());
         for (at, _) in &sections {
             let part = parts.iter().find(|part| part.pages.start.get() == *at);
@@ -78,8 +60,8 @@ fn every_part_of_a_file_lies_where_its_section_does() {
         // Its headers too.
         known += sections.len() + 1;
     }
-    // The stack and the pages below it, the three blocks, the list of images, the heap, the list for a program from another file, and the list of all this.
-    assert_eq!(parts.len(), known + 9);
+    // The short stack, the two blocks, what the program is told, the list of images, the heap, and the list of all this.
+    assert_eq!(parts.len(), known + 7);
 }
 /// `address_waits.exe` asks for `WaitOnAddress` as programs in Rust do, by the name of a set.
 #[test]
@@ -95,60 +77,40 @@ fn a_set_is_a_library() {
     let program = laid_out(&file, &[]).map(|_| ());
     assert_eq!(program, Ok(()), "a program of Rust's kind doesn't start");
 }
-/// The program can only read the list from its first step on. It says of each library where its file lies, and what the numbers of its functions are worth.
+/// Our libraries are there, and behind them nothing of the program's own. Its `ntdll` fills in the first place, and it has to be able to.
 #[test]
-fn the_list_of_images_is_for_reading() {
-    const PATH: &str = r"C:\app\more\carrick_a.dll";
-    let a = Found {
-        path: PATH.into(),
-        name: "CARRICK_A.dll".into(),
-        // Any file that our reader takes for a library does.
-        file: OURS[0].file,
-        at: VirtualAddress::new(0x7ffd_b000_0000),
-        names: Vec::new(),
-    };
-    let (layout, bytes) = laid_out(&hello(), &[a]).expect("it can start");
+fn the_list_of_images_has_only_ours() {
+    let (layout, bytes) = laid_out(&hello(), &[]).expect("it can start");
     let list = listed(&layout)
         .1
         .into_iter()
         .find(|its| its.pages.start.get() == IMAGES_AT);
     let list = list.expect("the list");
-    assert_eq!(list.rights, Some(READ), "it can be written to");
+    assert_eq!(list.rights, Some(WRITE), "nobody can fill it in");
     let from = usize::try_from(list.bytes.from()).expect("a place");
     let len = usize::try_from(list.bytes.len()).expect("a length");
-    let bytes = &bytes[from..from + len];
-    let mut all = Cursor::new(bytes);
+    let mut all = Cursor::new(&bytes[from..from + len]);
     let all: Vec<LoadedImage> = (0..layout.ours.images_count)
         .map(|_| all.take().expect("an image"))
         .collect();
-    let its = all.last().expect("the library");
     assert_eq!(
-        its.numbers,
-        Numbers::OF_ITS_FILE,
-        "its numbers are its file's"
+        all[0],
+        LoadedImage::default(),
+        "the program isn't there yet"
     );
-    let ours = &all[1..=OURS.len()];
-    assert!(ours.iter().all(|its| its.numbers == Numbers::OURS));
-    let at = usize::try_from(its.path.buffer.as_u64() - IMAGES_AT).expect("a place");
-    let path = PATH
-        .encode_utf16()
-        .flat_map(|unit| bytes_of(&unit).to_vec());
-    let path: Vec<u8> = path.collect();
-    assert_eq!(
-        usize::from(its.path.length),
-        path.len(),
-        "its path isn't whole"
-    );
-    // Zeros at the end of the list are in no file, and the last letter's second byte is one.
-    let end = bytes.len().min(at + path.len());
-    assert_eq!(bytes[at..end], path[..end - at], "its path isn't whole");
+    assert_eq!(all.len(), 1 + OURS.len());
+    for (its, ours) in all[1..].iter().zip(&OURS) {
+        assert_eq!((its.base.as_u64(), its.numbers), (ours.at, Numbers::OURS));
+    }
 }
 #[test]
 fn only_code_may_run() {
     let all = right(&hello());
     let image = Image::read(&all).expect("an image");
-    let mut code = sections(&kept("hello_console.exe"), None);
-    code.extend(OURS.iter().flat_map(|its| sections(its.file, Some(its.at))));
+    let code: Vec<_> = OURS
+        .iter()
+        .flat_map(|its| sections(its.file, its.at))
+        .collect();
     let mut runs = 0;
     for part in image.parts() {
         let at = part.pages.start.get();
@@ -163,7 +125,7 @@ fn only_code_may_run() {
         }
         runs += usize::from(may_run)
     }
-    assert_eq!(runs, OURS.len() + 1, "one for each file");
+    assert_eq!(runs, OURS.len(), "one for each file");
 }
 /// "The stack pointer is a multiple of 16 before each call", so it's 8 less after one, and 32 bytes above the return address are
 /// the function's own.
@@ -187,26 +149,18 @@ fn it_begins_as_if_it_were_called() {
     assert_eq!(begins_in(start.pc), OURS[0].at + 0x1000);
     assert_eq!(begins_in(start.exceptions), OURS[0].at + 0x1000);
     assert_ne!(start.exceptions, start.pc, "both are the same function");
-    assert_eq!(begins_in(start.entry), 0x1_4000_1000);
+    assert_eq!(start.entry, start.pc, "nobody has read the program yet");
     assert_eq!(begins_in(start.thread), THREAD_AT);
 }
+/// The thread's own block is the thread's, so the program can't give it back.
 #[test]
-fn below_the_stack_nobody_may_touch_anything() {
+fn the_first_threads_block_is_its_own() {
     let all = right(&hello());
     let image = Image::read(&all).expect("an image");
-    let parts: Vec<_> = image.parts().collect();
-    let stack = parts
-        .iter()
-        .position(|part| part.pages.start.get() == LOWEST);
-    let stack = stack.expect("the stack");
-    let below = parts[stack - 1];
-    assert_eq!(below.rights, None);
-    assert_eq!(below.pages.end(), parts[stack].pages.start.get());
-    let block = parts
-        .iter()
+    let block = image
+        .parts()
         .find(|part| part.pages.start.get() == THREAD_AT);
-    let whose = [below, parts[stack], *block.expect("the block")].map(|part| part.begins);
-    assert_eq!(whose, [Some(Region::Thread); 3], "they aren't the thread's");
+    assert_eq!(block.expect("the block").begins, Some(Region::Thread));
 }
 /// Node's own `node.exe` has 100,933,632 bytes in memory, and it isn't here to be asked. So this one says of itself how long it is.
 #[test]
@@ -226,34 +180,21 @@ fn a_program_may_have_so_many_bytes() {
     let why = starts(MOST + PAGE);
     assert_eq!(why, Err(BadProgram::Place), "one page too many");
 }
-/// "The stack size is rounded up", and a stack that no place has room for is refused.
+/// A stack that no place has room for is refused before there is a machine.
 #[test]
-fn a_program_says_how_long_its_stack_is() {
+fn a_stack_may_be_so_long_and_no_longer() {
     let mut file = kept("hello_console.exe");
     // "Optional Header Windows-Specific Fields": `SizeOfStackReserve` lies 72 bytes behind the optional header's beginning.
     let heads = usize::from(file[0x3c]) + (usize::from(file[0x3d]) << 8);
     let reserve = heads + 24 + 72;
     assert_eq!(file[reserve..][..8], *bytes_of(&0x10_0000u64));
-    let mut stack_of = |bytes: u64| {
+    let mut with = |bytes: u64| {
         file[reserve..][..8].copy_from_slice(bytes_of(&bytes));
-        first(&file, &Parameters::default()).map(|all| {
-            let image = Image::read(&all).expect("an image");
-            let stack = image.parts().find(|part| part.pages.start.get() == LOWEST);
-            let stack = stack.expect("the stack").pages;
-            assert_eq!(image.start().sp.get() + 40, stack.end(), "where it ends");
-            stack.pages.bytes()
-        })
+        laid_out(&file, &[]).map(drop)
     };
-    for (wants, gets) in [
-        (0x10_0000, 0x10_0000),
-        (0x1_0000, 0x1_0000),
-        (0x20_0001, 0x21_0000),
-        (LONGEST_STACK, LONGEST_STACK),
-    ] {
-        assert_eq!(stack_of(wants).ok(), Some(gets), "a stack of {wants:#x}");
-    }
+    assert_eq!(with(LONGEST_STACK), Ok(()));
     for wants in [LONGEST_STACK + 1, u64::MAX] {
-        assert!(matches!(stack_of(wants), Err(BadProgram::Place)));
+        assert_eq!(with(wants), Err(BadProgram::Place));
     }
 }
 /// `hello_console` needs our `kernel32`. With a file that only calls itself so, one can see what is missing there.
@@ -446,127 +387,24 @@ fn with_thread_data(says: impl FnOnce(u64) -> [u64; 5]) -> Vec<u8> {
     to.put(&40u32).expect("it has room");
     file
 }
+/// Each file finds its data by its number, so our word counts there, and nothing else in the file changes.
 #[test]
-fn a_threads_own_data_lies_above_its_stack() {
-    let parts = |file: &[u8]| {
-        let (layout, bytes) = laid_out(file, &[]).expect("it can start");
-        let stack = listed(&layout)
-            .1
-            .into_iter()
-            .find(|part| part.pages.start.get() == LOWEST);
-        let stack = stack.expect("a stack").pages.pages.bytes();
-        (layout, bytes, stack)
-    };
-    let (plain, _, before) = parts(&hello());
-    assert_eq!(plain.ours.above_stacks, AboveStacks::default());
-    assert_eq!(plain.ours.hears_count, 0);
-    let mut begins = 0;
-    // 40 bytes, 0x10000 zeros, and a number behind the description.
-    let file = with_thread_data(|at| {
-        begins = at;
-        [at, at + 40, at + 40, 0, 0x1_0000]
-    });
-    let (its, bytes, stack) = parts(&file);
-    let above = AboveStacks {
-        takes: 0x2_0000,
-        files: 1,
-    };
-    assert_eq!((its.ours.above_stacks, its.ours.hears_count), (above, 1));
-    assert_eq!(stack, before + 0x2_0000, "the stack pays for the data");
-    let stack_len = plain.ours.stack_len;
-    assert_eq!(
-        its.ours.stack_len, stack_len,
-        "the program sees another stack"
-    );
-    let (start, parts) = listed(&its);
-    assert_eq!(start.sp, listed(&plain).0.sp);
-    let part = parts
-        .iter()
-        .find(|part| (part.pages.start.get()..part.pages.end()).contains(&begins));
-    let part = part.expect("its section");
-    let off = part.bytes.from() + (begins + 40 - part.pages.start.get());
-    let number = bytes.get(off as usize..off as usize + 8).unwrap_or(&[]);
-    // It has 32 bits, and what is behind that stays.
-    assert_eq!(number, [0, 0, 0, 0, 255, 255, 255, 255], "another number");
-}
-/// Each file finds its data by its number, so no two may have the same. One without data has none, and hears all the same.
-#[test]
-fn each_file_with_data_has_a_number() {
-    const RETURNS: &[Does] = &[ENTERS, LEAVES];
-    let with_data = |its| Small {
+fn a_file_learns_its_number() {
+    const OWN: u32 = 0x1234_5678;
+    let its = Small {
         has_thread_data: true,
-        ..its
+        ..program(&[], &[ENTERS, LEAVES])
     };
-    let a = with_data(library(&[], RETURNS)).file();
-    let b = Small {
-        has_entry: true,
-        ..library(&[], RETURNS)
-    };
-    // Its data wants to begin at a multiple of 8,192, and another file's lies before it.
-    let c = Small {
-        has_entry: true,
-        thread_data_is: 14 << 20,
-        ..with_data(library(&[], RETURNS))
-    };
-    let (b, c) = (b.file(), c.file());
-    let own = with_data(program(&[], RETURNS)).file();
-    let mut at = 0x7ffd_b000_0000;
-    let more = [&a, &b, &c].map(|file| {
-        at += 0x1_0000;
-        Found {
-            path: String::new(),
-            name: "carrick.dll".into(),
-            file,
-            at: VirtualAddress::new(at),
-            names: Vec::new(),
-        }
-    });
-    let (layout, bytes) = laid_out(&own, &more).expect("it can start");
-    let parts = listed(&layout).1;
-    let read = |at: GuestVa| {
-        let at = at.as_u64();
-        let mut parts = parts.iter();
-        let part = parts.find(|part| (part.pages.start.get()..part.pages.end()).contains(&at));
-        let part = part.expect("a part");
-        let off = part.bytes.from() + (at - part.pages.start.get());
-        bytes.get(off as usize..).unwrap_or(&[])
-    };
-    assert_eq!(layout.ours.hears_count, 4);
-    let mut list = carrick_wire::Cursor::new(read(layout.ours.hears));
-    let all: [HearingFile; 4] = std::array::from_fn(|_| list.take().expect("a file"));
-    let is_there = |its: GuestVa| its != GuestVa::NULL;
-    let says = all.map(|its| (its.number.0, is_there(its.entry), is_there(its.functions)));
-    let none = DataNumber::NONE.0;
-    let right = [
-        (1, false, true),
-        (none, true, false),
-        (2, true, true),
-        (0, false, true),
-    ];
-    assert_eq!(says, right, "another number, or another function");
-    for its in all.iter().filter(|its| its.number != DataNumber::NONE) {
-        // The file's own word for it lies behind its first bytes, and those are 8.
-        assert_eq!(its.copied, 8);
-        let number = GuestVa::new(its.first.as_u64() + 8);
-        assert_eq!(
-            read(number).first().copied().unwrap_or(0),
-            its.number.0 as u8
-        );
-        assert!(
-            its.first.as_u64() - its.image.as_u64() < 0x1_0000,
-            "it is in another file"
-        );
-    }
-    assert_ne!(all[2].at, 0, "it would lie right by chance");
-    assert_eq!(all[2].at % 8192, 0, "its data lies anywhere");
-    let mut places = all.map(|its| its.at);
-    places[1] = u64::MAX;
-    places.sort_unstable();
-    assert!(
-        places.windows(2).all(|two| two[1] - two[0] >= 8),
-        "{places:?}"
-    );
-    assert_eq!(layout.ours.above_stacks.files, 3);
+    let file = its.file();
+    let none = &Libraries::default();
+    let (plan, before) = reads(&file, None, Wanted::Program, none).expect("a program");
+    let mut whole = before.clone();
+    plan.numbers_its_data(OWN, &mut whole).expect("it has room");
+    let at = plan.tls.as_ref().expect("its data").index_va.as_u64();
+    let at = usize::try_from(at - plan.image_base.as_u64()).expect("a place");
+    assert_eq!(whole[at..][..4], *bytes_of(&OWN), "another number");
+    whole[at..][..4].copy_from_slice(&before[at..][..4]);
+    assert!(whole == before, "something else has changed");
 }
 #[test]
 fn thread_data_has_to_be_in_the_file() {
@@ -710,7 +548,7 @@ fn a_launch_brings_only_what_the_program_is_told() {
 fn a_program_has_the_list_of_its_own_parts() {
     let (layout, bytes) = laid_out(&hello(), &[]).expect("it can start");
     let (_, parts) = listed(&layout);
-    let list = parts.iter().find(|part| part.pages.start.get() == LIST_AT);
+    let list = parts.iter().find(|part| part.pages.start.get() == BASE_AT);
     let list = list.expect("the list");
     assert_eq!(list.rights, Some(READ), "the program can change it");
     let there = bytes.get(list.bytes.from() as usize..).expect("its bytes");
@@ -727,7 +565,7 @@ fn the_parts_of_all_files_have_a_limit() {
     let with = |count: usize| {
         let one = |nth: usize| Part {
             pages: VaRange {
-                start: UserVa::new(LOWEST + (nth * PAGE) as u64).expect("a place"),
+                start: UserVa::new(STACK_AT + (nth * PAGE) as u64).expect("a place"),
                 pages: Pages(1),
             },
             rights: Some(READ),
@@ -739,7 +577,7 @@ fn the_parts_of_all_files_have_a_limit() {
             all: (0..count).map(one).collect(),
             bytes: Vec::new(),
         };
-        with_its_list(start, parts, LIST_AT).map(drop)
+        with_its_list(start, parts).map(drop)
     };
     let most = usize::try_from(Image::MOST_PARTS).expect("a count") - 2;
     assert_eq!(with(most), Ok(()));

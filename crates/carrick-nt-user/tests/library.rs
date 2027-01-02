@@ -244,6 +244,34 @@ fn a_program_is_sent_on() {
     }
     assert_eq!(follows(b'a', "a.#4"), Err(Win32Error::INVALID_ORDINAL));
 }
+/// A program that ends because of a function names the one that nobody has, and not the one that sends to it.
+#[test]
+fn the_last_one_that_was_asked_lacks_it() {
+    let last = |text: &str, wanted: Called<'_>| {
+        let (one, other) = (sends_to("b.Elsewhere"), sends_to(text));
+        let its = its(&one).looks((), wanted, |name| (name == b"b").then(|| ((), its(&other))));
+        let no = its.expect_err("nobody has it");
+        let said = no.sent_to.map(|(library, wanted)| {
+            let library = String::from_utf8_lossy(library).into_owned();
+            match wanted {
+                Called::Name(name) => (library, String::from_utf8_lossy(name).into_owned()),
+                Called::Number(number) => (library, format!("#{number}")),
+            }
+        });
+        (no.why, said)
+    };
+    let to = |library: &str, function: &str| Some((library.into(), function.into()));
+    let wanted = Called::Name(ELSEWHERE.0.as_bytes());
+    let (no_function, no_library) = (Win32Error::PROC_NOT_FOUND, Win32Error::MOD_NOT_FOUND);
+    for (text, wanted, right) in [
+        ("b.Missing", wanted, (no_function, to("b", "Missing"))),
+        ("b.#4", wanted, (Win32Error::INVALID_ORDINAL, to("b", "#4"))),
+        ("z.Runs", wanted, (no_library, to("z", "Runs"))),
+        ("b.Runs", Called::Name(b"Missing"), (no_function, None)),
+    ] {
+        assert_eq!(last(text, wanted), right, "the one that was asked last");
+    }
+}
 /// Whatever stands there, it's looked through once and never read outside of it.
 #[test]
 fn any_changed_byte_has_an_answer() {

@@ -1,4 +1,7 @@
-//! Lays a program out in memory: its own file, our libraries, a stack, and the three blocks that they look for.
+//! Lays out in memory what every program begins with: our libraries, a short stack, and the blocks that they look for. The program's own file goes along as it is, and its first thread reads it there (`libraries/program.rs`
+//! of our `ntdll`). That's the same for a program that another one starts.
+//!
+//! The host still looks at all files of the program first, so whoever starts it hears what is wrong with them before there is a machine.
 mod stretches;
 use stretches::stretches;
 
@@ -11,24 +14,19 @@ use crate::{
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{
-    AboveStacks, BaseList, DataNumber, GuestVa, HearingFile, LastWord, LastWords, LoadedImage,
-    MachineName, MissingFunctions, NtHandle, Numbers, OurParameters, Peb, Rva, StartsLike,
-    StartupInfo, Teb, ThreadSlots, UnicodeString,
+    BaseList, GuestVa, HearingFile, LoadedImage, MachineName, MissingFunctions, NtHandle, Numbers,
+    OurParameters, Peb, Rva, StartsLike, StartupInfo, Teb, ThreadSlots, UnicodeString,
 };
 use carrick_nt_payload::{Image, Lie, MayLack, Part, Region, Start, Stretch, told_at};
-use carrick_nt_user::{AboveStack, Block, Line, REGION as HEAP_LEN, Told, large_name};
+use carrick_nt_user::{AboveStack, Block, ItsStack, Line, REGION as HEAP_LEN, Told, large_name};
 use carrick_pe_loader::{
     ExportProvider, ImportError, ImportSymbolRef, Left, MappingError, MappingPlan, PageProtection,
     PeError, PeHeaders, PeLoader, VirtualAddress, Wanted,
-    gaps::{Gaps, IfMissing, Libraries, MissingFunction, OrMissing, last_words, letters},
-    needs::{Installed, Needs},
+    gaps::{Gaps, IfMissing, Libraries, MissingFunction, OrMissing},
+    needs::{Found, Installed, Needs},
 };
 use carrick_wire::{bytes_of, wrong};
-use std::{
-    collections::{BTreeMap, BTreeSet, btree_map::Entry},
-    error::Error,
-    fmt, io, iter,
-};
+use std::{error::Error, fmt, io, iter};
 
 /// Where a program's first thread begins, in our `ntdll`. It calls the entry point, and ends itself if that returns. The process ends with its
 /// last thread.
@@ -47,26 +45,19 @@ const PARAMETERS_AT: u64 = 0x7ffc_0000_0000;
 const IMAGES_AT: u64 = 0x7ffc_0400_0000;
 /// The list of all parts that each launch has. A program that starts itself once more gives it to the kernel, with what the new one is told
 /// ([`Told`]).
-const LIST_AT: u64 = 0x7ffc_0800_0000;
-/// The list for a program from another file ([`BaseList`]). It names itself, so such a program can start others too.
+/// The list of all that ([`BaseList`]). It names itself, so every program can start others.
 const BASE_AT: u64 = 0x7ffc_0c00_0000;
 const PROCESS_AT: u64 = 0x7ffc_1000_0000;
 const THREAD_AT: u64 = 0x7ffc_2000_0000;
 const STACK_AT: u64 = 0x7ffc_3000_0000;
-/// Nobody may touch the first pages of the stack's place, so a program that needs more than its stack ends there. They are 64 KiB.
-const GUARD: Pages = Pages(16);
 /// The longest first stack: there has to be room for it before the next thing.
 const LONGEST_STACK: u64 = 128 << 20;
-/// A program from another file reads it on a stack of its own, before anybody knows how long the program's has to be. It goes when that one is there.
+/// The program reads its file on this stack, before anybody knows how long its own has to be. It goes when that one is there.
 const READS_AT: u64 = 0x7ffc_4000_0000;
 const READS_ON: u64 = 1 << 20;
-/// Each stack is a multiple of 64 KiB ("Thread Stack Size").
-const STEP: u64 = 64 << 10;
 /// A function finds a return address, and above that 32 bytes that are its own to use ("x64 calling convention"). The first one has
 /// nowhere to return to, so the address is 0.
 const AS_AFTER_A_CALL: u64 = 8 + 32;
-/// Where the stack's pages begin.
-const LOWEST: u64 = STACK_AT + GUARD.bytes();
 /// `CreateProcessW`: "The maximum length of this string is 32,767 characters, including the Unicode terminating null character."
 const LONGEST_COMMAND_LINE: usize = 32_766;
 /// "Maximum Path Length Limitation": "a maximum total path length of 32,767 characters". One of them is a zero.
@@ -115,7 +106,7 @@ impl Program {
     /// 2. The folder of the program.
     /// 3. `C:\Windows\System32`.
     ///
-    /// All of them are found and laid out here, and lie there from the program's first step to its end. If one is missing or damaged, the error names it, and says
+    /// All of them are found and looked through here. The program itself puts them into its memory before its first step, and they stay to its end. If one is missing or damaged, the error names it, and says
     /// which file wanted it.
     ///
     /// The program can load others of its files while it runs (`LoadLibraryExW`), and what those need comes along. Nobody looks at those files here.
@@ -162,7 +153,7 @@ impl Program {
         let (layout, bytes, missing) = laid_out(file, more, gaps)?;
         // Whether there's a place for all of it doesn't depend on what it's told.
         layout.list(&Parameters::default(), &[])?;
-        let file = Shared::of(&bytes, may_lack, files)?;
+        let file = Shared::of((&bytes, may_lack), Some(file), files)?;
         Ok(Program {
             layout,
             file,
@@ -468,7 +459,7 @@ fn pages_for(len: usize) -> Pages {
 /// What all launches of a program have, but for the bytes.
 #[derive(Clone, Debug)]
 struct Layout {
-    /// All parts that each launch has, as the program has them in its memory too, at [`LIST_AT`].
+    /// All parts that each launch has, as the program has them in its memory too, at [`BASE_AT`].
     ///
     /// Bare: a list that [`Image`] knows.
     list: Vec<u8>,
@@ -507,11 +498,7 @@ fn blocks(stack: (u64, u64)) -> [Piece; 2] {
 /// The list of all parts, and their bytes with it behind them. It's a part itself, and names itself too.
 ///
 /// Bare: where it lies, that list, and what goes into the file.
-fn with_its_list(
-    start: Start,
-    mut parts: Parts,
-    its_at: u64,
-) -> Result<(Vec<u8>, Parts), BadProgram> {
+fn with_its_list(start: Start, mut parts: Parts) -> Result<(Vec<u8>, Parts), BadProgram> {
     // The list itself is one more, and what the program is told is another.
     let count = parts.all.len().saturating_add(2);
     if count as u64 > Image::MOST_PARTS && !wrong!(NobodyCountsTheParts) {
@@ -519,7 +506,7 @@ fn with_its_list(
     }
     let none = Part {
         pages: VaRange {
-            start: UserVa::new(its_at).ok_or(BadProgram::Place)?,
+            start: UserVa::new(BASE_AT).ok_or(BadProgram::Place)?,
             pages: Pages(1),
         },
         rights: Some(READ),
@@ -541,97 +528,19 @@ fn with_its_list(
     parts.bytes.extend_from_slice(&list);
     Ok((list, parts))
 }
-/// The list for a program from another file, made of what this one has: our libraries, as they lie in `parts`, and the heap. Its own are the two blocks, a short stack to read the file on, and the list of images. It gives back `parts` with
-/// that list as one of them, so each program has it.
-///
-/// `ours` are our libraries, and `start` is how this program's first thread begins. So many functions may be missing in the other one.
-fn with_a_base(
-    start: Start,
-    mut parts: Parts,
-    ours: Vec<(LoadedImage, String)>,
-    is_ours: impl Fn(u64) -> bool,
-    most_missing: usize,
-) -> Result<(BaseList, Parts), BadProgram> {
-    let mut images = vec![(LoadedImage::default(), String::new())];
-    images.extend(ours);
-    let images_count = images.len() as u64;
-    let (mut list, hears, _) = list_of(images, &[HearingFile::default()], &[])?;
-    list.rights = Some(WRITE);
-    let images_len = list.pages.bytes();
-    let end = READS_AT.saturating_add(READS_ON);
-    let whole = usize::try_from(READS_ON).map_err(|_| BadProgram::Place)?;
-    let mut own = vec![Piece {
-        at: READS_AT,
-        pages: pages_for(whole),
-        rights: Some(WRITE),
-        begins: Some(Region::Own),
-        bytes: Vec::new(),
-    }];
-    own.extend(blocks((READS_AT, end)));
-    own.push(list);
-    if most_missing != 0 {
-        own.push(pages_of(most_missing))
-    }
-    own.sort_by_key(|piece| piece.at);
-    let own = parts_of(&own, Lie::InTheFile)?;
-    // Behind the bytes of all others.
-    let before = parts.bytes.len() as u64;
-    parts.bytes.extend_from_slice(&own.bytes);
-    let mut all = Vec::new();
-    for part in own.all {
-        let from = part.bytes.from().checked_add(before);
-        let bytes = from.and_then(|from| Stretch::new(from, part.bytes.len()));
-        let bytes = bytes.ok_or(BadProgram::Place)?;
-        all.push(Part { bytes, ..part })
-    }
-    let same = parts.all.iter().copied();
-    all.extend(same.filter(|part| is_ours(part.pages.start.get())));
-    all.sort_by_key(|part| part.pages.start);
-    let start = Start {
-        sp: UserVa::new(end.saturating_sub(AS_AFTER_A_CALL)).ok_or(BadProgram::Place)?,
-        // It has none yet.
-        entry: start.pc,
-        ..start
-    };
-    let bytes = core::mem::take(&mut parts.bytes);
-    let (list, its) = with_its_list(start, Parts { all, bytes }, BASE_AT)?;
-    parts.bytes = its.bytes;
-    let itself = its
-        .all
-        .into_iter()
-        .find(|part| part.pages.start.get() == BASE_AT);
-    parts.all.extend(itself);
-    parts.all.sort_by_key(|part| part.pages.start);
-    let base = BaseList {
-        list: GuestVa::new(BASE_AT),
-        list_len: list.len() as u64,
-        images: GuestVa::new(IMAGES_AT),
-        images_count,
-        hears,
-        images_len,
-        stack: GuestVa::new(STACK_AT),
-        longest_stack: LONGEST_STACK,
-    };
-    Ok((base, parts))
-}
-/// What our libraries know of each image, and behind that list the one of those that hear of something, the one of last words, and all texts. The other two are
-/// where those two lists begin.
-fn list_of(
-    images: Vec<(LoadedImage, String)>,
-    hears: &[HearingFile],
-    missing: &[MissingFunction],
-) -> Result<(Piece, GuestVa, GuestVa), BadProgram> {
+/// What the program knows of each image, and behind that list the texts. The program's `ntdll` fills in the first image, and then nobody can write to it any more. Behind the images is also a place for the one file that
+/// hears of something from the start. The other one is where that lies.
+fn list_of(images: Vec<(LoadedImage, String)>) -> Result<(Piece, GuestVa), BadProgram> {
     let mut texts = Vec::new();
     let mut bytes = Vec::new();
     let behind = |at: u64, len: Option<usize>| {
         let at = len.and_then(|len| at.checked_add(len as u64));
         at.ok_or(BadProgram::Place)
     };
+    let hears = HearingFile::default();
     let hears_at = images.len().checked_mul(size_of::<LoadedImage>());
     let hears_at = behind(IMAGES_AT, hears_at)?;
-    let words_at = behind(hears_at, Some(size_of_val(hears)))?;
-    let words_len = missing.len().checked_mul(size_of::<LastWords>());
-    let texts_at = behind(words_at, words_len)?;
+    let texts_at = behind(hears_at, Some(size_of_val(&hears)))?;
     for (mut image, path) in images {
         let units: Vec<u16> = path.encode_utf16().collect();
         let len = u16::try_from(size_of_val(&units[..])).map_err(|_| BadProgram::Path)?;
@@ -643,95 +552,16 @@ fn list_of(
         bytes.extend_from_slice(bytes_of(&image));
         texts.extend(units.iter().flat_map(|unit| bytes_of(unit).to_vec()))
     }
-    bytes.extend(hears.iter().flat_map(|its| bytes_of(its).to_vec()));
-    let mut says = |text: String| {
-        let at = GuestVa::new(behind(texts_at, Some(texts.len()))?);
-        texts.extend_from_slice(text.as_bytes());
-        let len = text.len() as u64;
-        Ok::<_, BadProgram>(LastWord { at, len })
-    };
-    // What the program says as it ends because of one of them. Each library's name is there once.
-    let mut libraries = BTreeMap::new();
-    for MissingFunction { library, function } in missing {
-        let library = match libraries.entry(library) {
-            Entry::Occupied(its) => *its.get(),
-            Entry::Vacant(its) => *its.insert(says(letters(library).collect())?),
-        };
-        let rest = says(last_words(function).collect())?;
-        bytes.extend_from_slice(bytes_of(&LastWords { library, rest }))
-    }
+    bytes.extend_from_slice(bytes_of(&hears));
     bytes.extend(texts);
-    let rights = if wrong!(TheListCanBeWritten) {
-        WRITE
-    } else {
-        READ
-    };
     let its = Piece {
         at: IMAGES_AT,
         pages: pages_for(bytes.len()),
-        rights: Some(rights),
+        rights: Some(WRITE),
         begins: Some(Region::Own),
         bytes,
     };
-    Ok((its, GuestVa::new(hears_at), GuestVa::new(words_at)))
-}
-/// Who hears of what, while the files are laid out.
-#[derive(Default)]
-struct Hearing {
-    above: AboveStack,
-    /// Bare: a count of files with data.
-    with_data: u32,
-    all: Vec<HearingFile>,
-}
-impl Hearing {
-    /// One more file. It gives back which number its data has, if it has any.
-    fn adds(&mut self, plan: &MappingPlan<'_>, wanted: Wanted) -> Result<Option<u32>, BadProgram> {
-        let is_library = wanted == Wanted::Library;
-        let entry = Some(plan.entry_point).filter(|at| is_library && *at != plan.image_base);
-        let mut its = HearingFile {
-            image: GuestVa::new(plan.image_base.as_u64()),
-            entry: entry.map_or(GuestVa::NULL, |at| GuestVa::new(at.as_u64())),
-            number: DataNumber::NONE,
-            ..HearingFile::default()
-        };
-        let mut number = None;
-        if let Some(tls) = &plan.tls {
-            let copied = plan.first_bytes(tls).map_err(|_| BadProgram::ThreadLocal)?;
-            let len = copied.len().checked_add(tls.size_of_zero_fill.into());
-            let is = if wrong!(NobodyAsksWhereItsDataLies) {
-                0
-            } else {
-                tls.characteristics
-            };
-            let at = len.and_then(|len| self.above.takes(len, is));
-            its.at = at.ok_or(BadProgram::ThreadLocal)?;
-            its.first = GuestVa::new(copied.start.as_u64());
-            its.copied = copied.len();
-            its.functions = GuestVa::new(tls.callbacks_va.as_u64());
-            let own = if wrong!(AllFilesHaveOneNumber) {
-                0
-            } else {
-                self.with_data
-            };
-            its.number = DataNumber(own.into());
-            number = Some(own);
-            self.with_data = self.with_data.checked_add(1).ok_or(BadProgram::Place)?
-        }
-        if entry.is_some() || number.is_some() {
-            self.all.push(its)
-        }
-        Ok(number)
-    }
-    fn above_stacks(&self) -> Result<AboveStacks, BadProgram> {
-        if self.all.is_empty() {
-            return Ok(AboveStacks::default());
-        }
-        let room = self.above.room().ok_or(BadProgram::ThreadLocal)?;
-        Ok(AboveStacks {
-            takes: room.takes,
-            files: room.files,
-        })
-    }
+    Ok((its, GuestVa::new(hears_at)))
 }
 /// The second one is what goes into the file, and the third one what nobody has.
 ///
@@ -741,125 +571,53 @@ fn laid_out(
     more: &Needs<'_>,
     gaps: Gaps,
 ) -> Result<(Layout, Vec<u8>, Vec<MissingFunction>), BadProgram> {
-    let (left, more) = (more.left, &more.all);
     let mut all = Vec::new();
     let mut libraries = Libraries::default();
-    let mut images = Vec::new();
-    let mut hearing = Hearing::default();
+    // The program's own comes first. Its `ntdll` fills that in.
+    let mut images = vec![(LoadedImage::default(), String::new())];
     for its in &OURS {
-        let numbers = Numbers::OURS;
-        let plan = lay_out(
-            its.file,
-            Some(its.at),
-            Wanted::Program,
-            &libraries,
-            &mut all,
-            None,
-        )?;
+        let at = Some(its.at);
+        let plan = lay_out(its.file, at, Wanted::Program, &libraries, &mut all)?;
         let folder = if wrong!(OurLibrariesLieNowhere) {
             ""
         } else {
             r"C:\Windows\System32\"
         };
-        images.push((
-            loaded(its.file, Wanted::Program, numbers, &plan)?,
-            format!("{folder}{}", its.name),
-        ));
+        images.push((loaded(its.file, &plan)?, format!("{folder}{}", its.name)));
         libraries.ours(its.name, its.file, VirtualAddress::new(its.at))?
     }
-    // As a program from another file has them too.
-    let mut shared: BTreeSet<u64> = all.iter().map(|piece| piece.at).collect();
-    shared.insert(HEAP_AT);
-    let our_images = images.clone();
-    // They can name each other, so all are known before the first is laid out.
-    for its in more {
-        libraries
-            .found(its)
-            .map_err(|why| BadProgram::from(why).of_library(&its.name))?
-    }
-    libraries.lacks(&gaps);
-    let theirs = &OrMissing(&libraries, &gaps);
-    let hears = Some(&mut hearing);
-    let own = lay_out(file, None, Wanted::Program, theirs, &mut all, hears)?;
-    for its in more {
-        let numbers = if wrong!(AllNumbersAreOurs) {
-            Numbers::OURS
-        } else {
-            Numbers::OF_ITS_FILE
-        };
-        let at = Some(its.at.as_u64());
-        let hears = Some(&mut hearing);
-        let plan = lay_out(its.file, at, Wanted::Library, theirs, &mut all, hears);
-        let image = plan.and_then(|plan| loaded(its.file, Wanted::Library, numbers, &plan));
-        let image = image.map_err(|why| why.of_library(&its.name))?;
-        let path = if wrong!(ALibraryHasOnlyItsName) {
-            &its.name
-        } else {
-            &its.path
-        };
-        images.push((image, path.clone()))
-    }
-    // The program itself has been the first one, and hears of the beginning after all libraries.
-    if own.tls.is_some() && !wrong!(TheProgramHearsFirst) {
-        hearing.all.rotate_left(1)
-    }
-    let numbers = Numbers::OF_ITS_FILE;
-    images.insert(
-        0,
-        (loaded(file, Wanted::Program, numbers, &own)?, String::new()),
-    );
     let images_count = images.len() as u64;
-    let most_missing = gaps.most();
-    let missing = gaps.functions();
-    let (list, hears_at, words_at) = list_of(images, &hearing.all, &missing)?;
+    let (list, hears) = list_of(images)?;
+    let images_len = list.pages.bytes();
     all.push(list);
-    let mut its_missing = MissingFunctions {
-        pages: GuestVa::new(MISSING_AT),
-        ..MissingFunctions::default()
-    };
-    if !missing.is_empty() {
-        its_missing.words = words_at;
-        its_missing.count = missing.len() as u64;
-        all.push(pages_of(missing.len()))
-    }
     let of_ntdll = |function| {
-        let its = (&libraries).resolve("ntdll.dll", ImportSymbolRef::Named(function));
+        let ours = &OURS[0];
+        let its = (&libraries).resolve(ours.name, ImportSymbolRef::Named(function));
         its.map_err(PeError::Import).map(VirtualAddress::as_u64)
     };
-    let (begins, hears) = (of_ntdll(BEGINS)?, of_ntdll(HEARS)?);
-    let stack = stack_of(file)?;
-    let stack_end = LOWEST.saturating_add(stack.bytes());
-    let above_stacks = hearing.above_stacks()?;
-    let above = usize::try_from(above_stacks.takes).map_err(|_| BadProgram::Place)?;
-    let mut with_data = Pages(stack.0.saturating_add(pages_for(above).0));
-    if wrong!(TheStackPaysForTheData) {
-        with_data = stack
+    let (begins, hears_of) = (of_ntdll(BEGINS)?, of_ntdll(HEARS)?);
+    looks_at(file, &more.all, libraries, &gaps)?;
+    let most_missing = gaps.most();
+    let missing = gaps.functions();
+    if most_missing != 0 {
+        all.push(pages_of(most_missing))
     }
-    if with_data.bytes() > LONGEST_STACK {
-        return Err(BadProgram::Place);
-    }
-    let mut lies = |at, pages, rights| {
+    let mut lies = |at, len, whose| {
+        let len = usize::try_from(len).map_err(|_| BadProgram::Place)?;
         all.push(Piece {
             at,
-            pages,
-            rights,
-            begins: Some(Region::Thread),
+            pages: pages_for(len),
+            rights: Some(WRITE),
+            begins: Some(whose),
             bytes: Vec::new(),
-        })
+        });
+        Ok::<_, BadProgram>(())
     };
-    lies(STACK_AT, GUARD, None);
-    lies(LOWEST, with_data, Some(WRITE));
-    let heap = usize::try_from(HEAP_LEN).map_err(|_| BadProgram::Place)?;
+    lies(READS_AT, READS_ON, Region::Own)?;
     // No thread has to make it, so no two can do that at the same time. A page of it needs memory only when it's touched.
-    all.push(Piece {
-        at: HEAP_AT,
-        pages: pages_for(heap),
-        rights: Some(WRITE),
-        begins: Some(Region::Own),
-        bytes: Vec::new(),
-    });
-
-    all.extend(blocks((LOWEST, stack_end)));
+    lies(HEAP_AT, HEAP_LEN, Region::Own)?;
+    let stack_end = READS_AT.saturating_add(READS_ON);
+    all.extend(blocks((READS_AT, stack_end)));
 
     let mut sp = stack_end.saturating_sub(AS_AFTER_A_CALL);
     if wrong!(TheStackIsStraight) {
@@ -869,43 +627,41 @@ fn laid_out(
     let start = Start {
         pc: place(begins)?,
         sp: place(sp)?,
-        entry: place(own.entry_point.as_u64())?,
+        // The program has none before its file is read.
+        entry: place(begins)?,
         thread: place(THREAD_AT)?,
-        exceptions: place(hears)?,
+        exceptions: place(hears_of)?,
     };
     all.sort_by_key(|piece| piece.at);
-    let parts = parts_of(&all, Lie::InTheFile)?;
-    let (base, parts) = with_a_base(
-        start,
-        parts,
-        our_images,
-        |at| shared.contains(&at),
-        most_missing,
-    )?;
-    let (list, Parts { bytes, .. }) = with_its_list(start, parts, LIST_AT)?;
+    let (list, Parts { bytes, .. }) = with_its_list(start, parts_of(&all, Lie::InTheFile)?)?;
+    let base = BaseList {
+        list: GuestVa::new(BASE_AT),
+        list_len: list.len() as u64,
+        images: GuestVa::new(IMAGES_AT),
+        images_count,
+        hears,
+        images_len,
+        stack: GuestVa::new(STACK_AT),
+        longest_stack: LONGEST_STACK,
+    };
     let ours = OurParameters {
         standard_input: NtHandle::FIRST_INPUT,
         standard_output: NtHandle::FIRST_OUTPUT,
         standard_error: NtHandle::FIRST_ERROR,
-        environment: GuestVa::NULL,
-        folder: UnicodeString::default(),
-        list: GuestVa::new(LIST_AT),
-        list_len: list.len() as u64,
-        images: GuestVa::new(IMAGES_AT),
+        images: base.images,
         images_count,
-        stack_len: stack.bytes(),
-        above_stacks,
-        hears: hears_at,
-        hears_count: hearing.all.len() as u64,
+        hears,
         heap: GuestVa::new(HEAP_AT),
-        missing: its_missing,
-        left: left.words(),
+        missing: MissingFunctions {
+            pages: GuestVa::new(MISSING_AT),
+            ..MissingFunctions::default()
+        },
         base,
-        name: MachineName::default(),
         start: StartsLike {
             flags: StartupInfo::HAS_HANDLES,
             ..StartsLike::default()
         },
+        ..OurParameters::default()
     };
     Ok((Layout { list, ours }, bytes, missing))
 }
@@ -1010,26 +766,9 @@ impl Layout {
         done.map(|_| all).ok_or(BadProgram::Place)
     }
 }
-/// How long the program wants its stacks. The pages come with the first touch, so it all is there from the beginning, and `SizeOfStackCommit`
-/// says nothing here.
-fn stack_of(file: &[u8]) -> Result<Pages, BadProgram> {
-    let mut wants = PeHeaders::parse(file)?.optional.size_of_stack_reserve;
-    if wrong!(EveryStackIsTheSame) {
-        wants = 1 << 20
-    }
-    let whole = wants.max(1).checked_next_multiple_of(STEP);
-    let whole = whole.filter(|len| *len <= LONGEST_STACK);
-    let whole = whole.and_then(|len| usize::try_from(len).ok());
-    Ok(pages_for(whole.ok_or(BadProgram::Place)?))
-}
-/// What our `ntdll` has to know of a file that lies there, to find its functions.
-fn loaded(
-    file: &[u8],
-    wanted: Wanted,
-    numbers: Numbers,
-    plan: &MappingPlan<'_>,
-) -> Result<LoadedImage, BadProgram> {
-    let heads = PeHeaders::parse_as(file, wanted)?;
+/// What our `ntdll` has to know of one of our libraries, to find its functions. What it knows of the other files it writes down itself.
+fn loaded(file: &[u8], plan: &MappingPlan<'_>) -> Result<LoadedImage, BadProgram> {
+    let heads = PeHeaders::parse(file)?;
     // "Exception Table" in "Optional header data directories".
     let functions = heads.data_directory(3);
     // "Export Table", in the same list.
@@ -1041,7 +780,7 @@ fn loaded(
         functions_len: functions.map_or(0, |its| its.size),
         exports: exports.map_or(Rva(0), |its| its.virtual_address),
         exports_len: exports.map_or(0, |its| its.size),
-        numbers,
+        numbers: Numbers::OURS,
         path: UnicodeString::empty(),
     })
 }
@@ -1070,15 +809,15 @@ fn parts_of(all: &[Piece], lie: Lie) -> Result<Parts, BadProgram> {
     Parts::of(&parts.ok_or(BadProgram::Place)?, lie)
 }
 
-/// Adds the parts of a file, each with its own rights. Without a place it goes where its file wants to be. Ours hear of nothing.
-fn lay_out<'f, P: ExportProvider>(
+/// The file as it will lie in memory, with all that it finds elsewhere. Without a place it goes where it wants to be.
+///
+/// Bare: a file, and what is in memory of it.
+fn reads<'f, P: ExportProvider>(
     file: &'f [u8],
     at: Option<u64>,
     wanted: Wanted,
     libraries: P,
-    all: &mut Vec<Piece>,
-    hears: Option<&mut Hearing>,
-) -> Result<MappingPlan<'f>, BadProgram> {
+) -> Result<(MappingPlan<'f>, Vec<u8>), BadProgram> {
     let mut loader = PeLoader::new(libraries).wanted(wanted);
     if let Some(at) = at {
         loader = loader.with_base(VirtualAddress::new(at))
@@ -1089,12 +828,72 @@ fn lay_out<'f, P: ExportProvider>(
     let len = len.filter(fits).ok_or(BadProgram::Place)?;
     let mut whole = vec![0; len];
     plan.apply_to_buffer(file, &mut whole)?;
-    if let Some(hears) = hears
-        && let Some(number) = hears.adds(&plan, wanted)?
-    {
-        plan.numbers_its_data(number, &mut whole)
-            .map_err(|_| BadProgram::ThreadLocal)?
+    Ok((plan, whole))
+}
+/// Everything that our `ntdll` will look at as the program begins, so that whoever starts it hears now what is wrong. Nothing else comes of it: the program reads its files by itself.
+///
+/// Bare: the program's file.
+fn looks_at(
+    file: &[u8],
+    more: &[Found<'_>],
+    mut libraries: Libraries,
+    gaps: &Gaps,
+) -> Result<(), BadProgram> {
+    // They can name each other, so all are known before the first one is looked at.
+    for its in more {
+        libraries
+            .found(its)
+            .map_err(|why| BadProgram::from(why).of_library(&its.name))?
     }
+    libraries.lacks(gaps);
+    let theirs = &OrMissing(&libraries, gaps);
+    let above = above_its_stack(file, None, Wanted::Program, theirs)?;
+    let wants = PeHeaders::parse(file)?.optional.size_of_stack_reserve;
+    let stack = ItsStack::new(wants, above, LONGEST_STACK);
+    stack.ok_or(BadProgram::Place)?;
+    looks_at_each(more, theirs)
+}
+/// The same for its libraries.
+pub(crate) fn looks_at_each<P: ExportProvider + Copy>(
+    more: &[Found<'_>],
+    libraries: P,
+) -> Result<(), BadProgram> {
+    more.iter().try_for_each(|its| {
+        let at = Some(its.at.as_u64());
+        let done = above_its_stack(its.file, at, Wanted::Library, libraries);
+        done.map(drop).map_err(|why| why.of_library(&its.name))
+    })
+}
+/// How much each thread gets for the data that this file wants (`.tls`).
+///
+/// Bare: a file, a place, and a count of bytes.
+fn above_its_stack<P: ExportProvider>(
+    file: &[u8],
+    at: Option<u64>,
+    wanted: Wanted,
+    libraries: P,
+) -> Result<u64, BadProgram> {
+    let (plan, mut whole) = reads(file, at, wanted, libraries)?;
+    let Some(tls) = &plan.tls else { return Ok(0) };
+    let bad = |_| BadProgram::ThreadLocal;
+    let copied = plan.first_bytes(tls).map_err(bad)?;
+    let len = copied.len().checked_add(tls.size_of_zero_fill.into());
+    let mut above = AboveStack::default();
+    let room = len.and_then(|len| above.takes(len, tls.characteristics));
+    let room = room.and_then(|_| above.room());
+    let room = room.ok_or(BadProgram::ThreadLocal)?;
+    plan.numbers_its_data(0, &mut whole).map_err(bad)?;
+    Ok(room.takes)
+}
+/// Adds the parts of one of our libraries, each with its own rights.
+fn lay_out<'f, P: ExportProvider>(
+    file: &'f [u8],
+    at: Option<u64>,
+    wanted: Wanted,
+    libraries: P,
+    all: &mut Vec<Piece>,
+) -> Result<MappingPlan<'f>, BadProgram> {
+    let (plan, whole) = reads(file, at, wanted, libraries)?;
     let mut regions: Vec<_> = plan.regions.iter().collect();
     regions.sort_by_key(|region| region.virtual_range.start);
     let mut end = None;
@@ -1145,26 +944,6 @@ fn lay_out<'f, P: ExportProvider>(
         }
     }
     Ok(plan)
-}
-/// Only for a test: each of these is laid out, and nothing comes of it.
-#[cfg(test)]
-pub(crate) fn looks_at(
-    more: &[carrick_pe_loader::needs::Found<'_>],
-    libraries: &Libraries,
-) -> Result<(), BadProgram> {
-    more.iter().try_for_each(|its| {
-        let at = Some(its.at.as_u64());
-        let hears = &mut Hearing::default();
-        lay_out(
-            its.file,
-            at,
-            Wanted::Library,
-            libraries,
-            &mut Vec::new(),
-            Some(hears),
-        )
-        .map(drop)
-    })
 }
 /// Its heads may say any length, and here all of it lies in our own memory for a while. Node's own `node.exe` has 96.3 MiB, and no program has asked for more yet.
 const LARGEST: usize = 128 << 20;

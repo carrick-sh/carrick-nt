@@ -272,3 +272,20 @@ impl ExportProvider for &Libraries {
         found
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Names in a file can be long. What the program may say about them stays short.
+    #[test]
+    fn last_words_are_short() {
+        let said = |name: &str| last_words(name).collect::<String>();
+        let long = "a".repeat(1000);
+        let cut = format!(": {}... was called", "a".repeat(200));
+        assert!(said(&long).starts_with(&cut), "a long name isn't cut");
+        let short = "b".repeat(200);
+        let whole = format!(": {short} was called");
+        assert!(said(&short).starts_with(&whole), "this one isn't long");
+    }
+}

@@ -19,6 +19,8 @@ pub enum Does {
     Second(&'static str),
     /// `eax` is one more than at the last time. The first time it's 1.
     Counts,
+    /// `rax`: where the thread has its own data for this file. It changes `rdx`.
+    OwnData,
 }
 /// `sub rsp, 0x28`, and the way back.
 pub const ENTERS: Does = Does::Raw(&[0x48, 0x83, 0xec, 0x28]);
@@ -106,6 +108,8 @@ pub fn program<'a>(wants: &[(&'a str, &[Wants])], does: &'a [Does]) -> Small<'a>
         ..library(wants, does)
     }
 }
+/// Where the file wants to lie. Bare: an address, as its heads have it.
+pub const BASE: u64 = 0x1_4000_0000;
 const HEADS: usize = 0x400;
 const AT: usize = 0x1000;
 /// The section while it grows. Its places are counted from its beginning.
@@ -155,7 +159,6 @@ impl Small<'_> {
         let mut its = Section(Vec::new());
         let addresses: usize = self.wants.iter().map(|(_, all)| all.len() + 1).sum();
         its.adds(&vec![0; 8 * addresses]);
-        const BASE: u64 = 0x1_4000_0000;
         // How often it has counted, and an address in the file itself. If it lies elsewhere, somebody has to change that one.
         let count = its.adds(&[0; 4]);
         let words = its.adds(bytes_of(&[BASE + u64::from(rva(count)), 0, 0]));
@@ -231,7 +234,12 @@ impl Small<'_> {
     fn code(&self, its: &mut Section, words: usize) -> usize {
         let texts = self.does.iter().map(|does| match does {
             Does::First(text) | Does::Second(text) => its.text(text),
-            Does::Raw(_) | Does::Calls(_) | Does::Takes(_) | Does::Table | Does::Counts => 0,
+            Does::Raw(_)
+            | Does::Calls(_)
+            | Does::Takes(_)
+            | Does::Table
+            | Does::Counts
+            | Does::OwnData => 0,
         });
         let texts: Vec<_> = texts.collect();
         let code = its.here();
@@ -253,6 +261,14 @@ impl Small<'_> {
                     let place = far(its, &[0x48, 0x8b, 0x15], words);
                     let adds = [0xb8, 1, 0, 0, 0, 0xf0, 0x0f, 0xc1, 0x02, 0xff, 0xc0];
                     [&place[..], &adds].concat()
+                }
+                Does::OwnData => {
+                    // `mov eax, [words + 16]` is its number, `mov rdx, gs:[0x58]` is the list, and `mov rax, [rdx + 8 * rax]`.
+                    let number = far(its, &[0x8b, 0x05], words + 16);
+                    let finds = [
+                        0x65, 0x48, 0x8b, 0x14, 0x25, 0x58, 0, 0, 0, 0x48, 0x8b, 0x04, 0xc2,
+                    ];
+                    [&number[..], &finds].concat()
                 }
             };
             its.0.extend_from_slice(&bytes)

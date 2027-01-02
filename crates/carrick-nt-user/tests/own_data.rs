@@ -1,8 +1,8 @@
 //! The data that each thread has of its own.
 use carrick_nt_abi::GuestVa;
 use carrick_nt_user::{
-    AboveStack, Ends, Hears, IfItFails, LateData, Reason, Whose, if_it_fails, third, turns,
-    turns_at_the_end,
+    AboveStack, Ends, Hears, IfItFails, ItsStack, LateData, Reason, Whose, if_it_fails, third,
+    turns, turns_at_the_end,
 };
 
 const STEP: u64 = 64 << 10;
@@ -34,6 +34,37 @@ fn a_threads_data_fits_above_its_stack() {
     }
     let nothing = AboveStack::default().room().expect("there is room");
     assert_eq!((nothing.files, nothing.takes), (0, 0));
+}
+/// "The stack size is rounded up" ("Thread Stack Size"), and the data lies above it.
+#[test]
+fn a_program_says_how_long_its_stack_is() {
+    const LONGEST: u64 = 128 << 20;
+    for (wants, gets) in [
+        (0, STEP),
+        (1, STEP),
+        (0x1_0000, 0x1_0000),
+        (0x10_0000, 0x10_0000),
+        (0x20_0001, 0x21_0000),
+        (LONGEST, LONGEST),
+    ] {
+        let its = ItsStack::new(wants, 0, LONGEST);
+        let len = its.map(|its| (its.len, its.with_data));
+        assert_eq!(len, Some((gets, gets)), "a stack of {wants:#x}");
+    }
+    let its = ItsStack::new(0x10_0000, STEP, LONGEST).expect("it fits");
+    assert_eq!(its.len, 0x10_0000, "the program sees another stack");
+    let all = 0x10_0000 + STEP;
+    assert_eq!(its.with_data, all, "the stack pays for the data");
+    for (wants, above) in [
+        (LONGEST + 1, 0),
+        (LONGEST, STEP),
+        (STEP, LONGEST),
+        (u64::MAX, 0),
+        (STEP, u64::MAX),
+    ] {
+        let its = ItsStack::new(wants, above, LONGEST);
+        assert_eq!(its, None, "{wants:#x} and {above:#x} are too much");
+    }
 }
 #[test]
 fn each_file_has_its_own_part_of_it() {

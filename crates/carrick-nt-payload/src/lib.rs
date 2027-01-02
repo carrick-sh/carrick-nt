@@ -30,8 +30,10 @@ pub fn told_at(at: u64, len: usize) -> Option<(VaRange, Rights, Region)> {
     };
     Some((VaRange { start, pages }, write, Region::Own))
 }
-/// What the program's own file is called in the image.
+/// What the file with the bytes of those parts is called in the image that all launches of a program share.
 pub const PROGRAM: &str = "program";
+/// What the program's own file is called there. Its first thread reads it, and by this name nobody else can. If there is none, all of the program is in its list of parts.
+pub const FIRST: &str = "first";
 /// The page in which every program reads the time (`KUSER_SHARED_DATA`). The kernel puts it there, so no part of a program can be there.
 ///
 /// Bare: its address, which programs have in their code.

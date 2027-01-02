@@ -7,9 +7,10 @@ mod made;
 use carrick_nt_abi::Rva;
 use carrick_pe_loader::headers::IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT;
 use carrick_pe_loader::{
-    parse_delay_import_directory, parse_export_directory, ExportDirectoryInfo, ExportError,
-    ExportTarget, ImportError, MappingPlan, PeError, PeHeaders, PeLoader, RawImport,
-    RelocationError, StubExportProvider, TlsDirectoryInfo, TlsError, VirtualAddress, MAX_IMPORTS,
+    parse_delay_import_directory, parse_export_directory, parse_import_directory,
+    ExportDirectoryInfo, ExportError, ExportTarget, ImportError, MappingPlan, PeError, PeHeaders,
+    PeLoader, RawImport, RelocationError, StubExportProvider, TlsDirectoryInfo, TlsError,
+    VirtualAddress, MAX_IMPORTS,
 };
 
 fn hello() -> Vec<u8> {
@@ -317,6 +318,39 @@ fn libraries_count_towards_the_limit_on_imports() {
     let why = load(&more).expect_err("one library too many");
     let limit = MAX_IMPORTS;
     assert_eq!(why, PeError::Import(ImportError::TooManyImports { limit }));
+}
+/// `image_rules.json`, "two libraries, and the directory's size is 0". A program is read by our `ntdll` too, so what it does there says nothing of this reader in the host.
+#[test]
+fn a_list_of_imports_needs_no_size() {
+    let imports = |file: &[u8]| {
+        let heads = PeHeaders::parse(file).expect("good heads");
+        parse_import_directory(&heads, file).expect("a good list")
+    };
+    let all = imports(&hello());
+    assert!(!all.is_empty(), "the program imports something");
+    // The second directory: its place, and then its size.
+    let file = made::with_number(&hello(), 112 + 8 + 4, 0);
+    assert_eq!(imports(&file), all, "the directory's size is 0");
+}
+/// `image_rules.json`, "a section says that it has no size, and has bytes in the file". The same holds here.
+#[test]
+fn a_section_without_a_size_has_its_bytes() {
+    let file = made::with_relocations(&hello());
+    let heads = PeHeaders::parse(&file).expect("good heads");
+    let nth = heads.sections.len() - 1;
+    // Each head has 40 bytes, and the size comes after 8 for the name.
+    let at = usize::from(heads.coff.size_of_optional_header) + 40 * nth + 8;
+    let file = made::with_number(&file, at, 0);
+    let its = &PeHeaders::parse(&file).expect("good heads").sections[nth];
+    assert_eq!(
+        (its.name.as_str(), its.virtual_size),
+        (".more", 512),
+        "a section says that it has no size"
+    );
+    let plan = load(&file).expect("a good program");
+    let region = plan.regions.iter().find(|one| one.name == ".more");
+    let bytes = region.and_then(|one| one.file_range);
+    assert!(bytes.is_some(), "its bytes are loaded");
 }
 /// `image_rules.json`, "a relocation in the heads": Windows doesn't load such a library, because it can't lie where it wants to. The program
 /// does lie there, so nobody looks.

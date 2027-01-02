@@ -44,6 +44,16 @@ pub enum Found<'a> {
         wanted: Called<'a>,
     },
 }
+/// A function that isn't there, for whoever wants to say which one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Nowhere<'a> {
+    /// What a program hears of it.
+    pub why: Win32Error,
+    /// To which library somebody was sent last, and for what. `None`: the first one doesn't have it itself.
+    ///
+    /// Bare: a library's name, mostly without `.dll`.
+    pub sent_to: Option<(&'a [u8], Called<'a>)>,
+}
 /// How long a text may be that sends somebody on: the name of a file and the name of a function.
 ///
 /// Bare: a count of bytes. Microsoft's pages have no limit for the second one.
@@ -150,22 +160,43 @@ impl<'a> Library<'a> {
         wanted: Called<'a>,
         other: impl Fn(&[u8]) -> Option<(Who, Library<'a>)>,
     ) -> Result<(Who, Rva), Win32Error> {
+        self.looks(who, wanted, other).map_err(|no| no.why)
+    }
+    /// The same, and if it's nowhere, who was asked last.
+    pub fn looks<Who>(
+        self,
+        who: Who,
+        wanted: Called<'a>,
+        other: impl Fn(&[u8]) -> Option<(Who, Library<'a>)>,
+    ) -> Result<(Who, Rva), Nowhere<'a>> {
+        let mut sent_to = None;
         let (mut who, mut its, mut wanted) = (who, self, wanted);
         let most = if wrong!(OnceIsEnough) { 1 } else { MOST_TIMES };
         // The last one may only have it itself.
         for _ in 0..=most {
-            match its.function(wanted).ok_or(wanted.missing())? {
+            let no = |why| Nowhere { why, sent_to };
+            match its.function(wanted).ok_or(no(wanted.missing()))? {
                 Found::Here(at) => return Ok((who, at)),
                 Found::Elsewhere {
                     library,
                     wanted: next,
                 } => {
-                    (who, its) = other(library).ok_or(Win32Error::MOD_NOT_FOUND)?;
+                    let next_one = Some((library, next));
+                    if !wrong!(TheFirstOneLacksIt) {
+                        sent_to = next_one
+                    }
+                    (who, its) = other(library).ok_or(Nowhere {
+                        why: Win32Error::MOD_NOT_FOUND,
+                        sent_to: next_one,
+                    })?;
                     wanted = next
                 }
             }
         }
-        Err(Win32Error::PROC_NOT_FOUND)
+        Err(Nowhere {
+            why: Win32Error::PROC_NOT_FOUND,
+            sent_to,
+        })
     }
 }
 /// Whether a program means the library whose file has this path. Small and large letters are the same, as in any name of a file.

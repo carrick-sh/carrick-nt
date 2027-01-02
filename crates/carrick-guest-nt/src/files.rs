@@ -22,7 +22,7 @@ use carrick_nt_abi::{
     NtStatus, Opens,
     file::{FOLDER, READ_ONLY},
 };
-use carrick_nt_payload::{DRIVE, Kept};
+use carrick_nt_payload::{DRIVE, FIRST, Kept};
 use carrick_nt_user::{
     Claim, Comes, FileAsked,
     changes::Keeps,
@@ -31,7 +31,9 @@ use carrick_nt_user::{
     open_names::{Empties, Entry as NameEntry, IsOpen, Meets, OpenNr, Stands, goes},
 };
 use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, PositionL, Until};
-use carrick_wire::{Cursor, Racy, bytes_of, index, laid_out, low_half, record, sent, wrong};
+use carrick_wire::{
+    Cursor, Racy, StartError, bytes_of, index, laid_out, low_half, record, sent, wrong,
+};
 use core::{
     iter,
     mem::{self, offset_of},
@@ -406,6 +408,22 @@ where
     })?;
     let memory = me.process.memory(&mut cx.at);
     begins_at(cx, mine, drive.ok_or(no_drive)?, memory)
+}
+/// A handle of the first program's own file, for its first thread ([`FIRST`]). That one reads it and closes it, before anything of the program's has run. Null if there is none: then all of the program is in its list of parts.
+#[inline(never)]
+pub(crate) fn opens_the_first<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    root: &Node<S>,
+) -> Result<NtHandle, StartError>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    asked::the_first(cx, me, root).map_err(|why| match why {
+        Early::Dying => StartError::Killed,
+        Early::Refused(NtStatus::STATUS_NO_MEMORY) => StartError::NoMemory,
+        Early::Refused(_) | Early::Unwritten | Early::Moved => StartError::BadProgram,
+    })
 }
 #[inline(never)]
 fn about<S: Sys>(cx: &mut Cx<'_, S>, mine: &Stops<S>, node: &Node<S>) -> Result<Attr, Early>

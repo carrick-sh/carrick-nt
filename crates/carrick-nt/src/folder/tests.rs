@@ -1,5 +1,5 @@
 use super::*;
-use std::num::NonZeroU32;
+use std::{io, num::NonZeroU32};
 
 #[test]
 fn a_name_is_there_once() {
@@ -150,4 +150,30 @@ fn too_many_bytes_have_a_limit_with_a_number() {
         end.to_string(),
         "a program and its files may have 16 GiB together"
     );
+}
+/// The first program's file is beside its drive, and mostly it's one of the files there as well. Then both are the same bytes, and nobody needs room for them twice.
+#[test]
+fn the_first_programs_file_is_there_once() {
+    let its = [0x5a; 3 * PAGE];
+    let mut files = Folder::default();
+    files
+        .file("app/a.exe", b"another one".as_slice())
+        .expect("a name");
+    files.file("app/p.exe", its.as_slice()).expect("a name");
+    files
+        .file("app/q.exe", b"one more".as_slice())
+        .expect("a name");
+    let packed = |first: Option<&[u8]>| {
+        let mut to = io::Cursor::new(Vec::new());
+        pack((b"parts", MayLack::default()), first, &files, &mut to).expect("there is room");
+        let all = to.into_inner();
+        all.chunks(PAGE)
+            .filter(|page| **page == its[..PAGE])
+            .count()
+    };
+    assert_eq!(packed(None), 3);
+    let on_its_drive = files.get(&["app"], "p.exe").expect("it's there").1;
+    assert_eq!(packed(Some(on_its_drive)), 3, "its bytes are there twice");
+    // Somebody else's copy is another file.
+    assert_eq!(packed(Some(&its)), 6);
 }

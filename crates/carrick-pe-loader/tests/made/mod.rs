@@ -77,6 +77,14 @@ pub fn with_directory(
     bytes.extend(data);
     bytes
 }
+/// The same file with this number so far behind the beginning of its optional head. The heads of the sections begin where that one ends.
+pub fn with_number(base: &[u8], at: usize, number: u32) -> Vec<u8> {
+    let heads = PeHeaders::parse(base).expect("a good program");
+    let at = heads.dos.e_lfanew as usize + 24 + at;
+    let mut bytes = base.to_vec();
+    bytes[at..at + 4].copy_from_slice(&number.to_le_bytes());
+    bytes
+}
 /// The same program with two places that have to be changed if it lies somewhere else.
 pub fn with_relocations(base: &[u8]) -> Vec<u8> {
     with_directory(base, IMAGE_DIRECTORY_ENTRY_BASERELOC, None, |_| {

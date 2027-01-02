@@ -184,10 +184,6 @@ record! {
         /// The folder in which it begins: what is behind `C:\`, without a backslash at its end. Our `ntdll` goes there before anything of the program's
         /// runs.
         pub folder: UnicodeString,
-        /// The list of all parts of the program that each launch has. Whoever starts the program once more gives it to our kernel.
-        pub list: GuestVa,
-        /// Bare: a count of bytes.
-        pub list_len: u64,
         /// The program, and behind it each library that is there from the start: a list of [`LoadedImage`]. Its pages can only be read, until the program itself changes that.
         pub images: GuestVa,
         /// Bare: a count.

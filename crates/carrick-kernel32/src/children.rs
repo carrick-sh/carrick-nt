@@ -500,8 +500,6 @@ unsafe fn starts<'a>(
 fn without_a_file(ours: OurParameters) -> OurParameters {
     let base = ours.base;
     OurParameters {
-        list: GuestVa::NULL,
-        list_len: 0,
         images: base.images,
         images_count: base.images_count,
         hears: base.hears,

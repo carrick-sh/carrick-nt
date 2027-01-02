@@ -87,7 +87,7 @@ pub use keys::{
 };
 pub use land::{Landing, LandingFrame, Left, Way, called_first, land, leave_all};
 pub use library::{
-    BEHIND_THE_SETS, Called, Finds, Found, LIBRARIES_LIE_IN, Library, SYSTEM_FOLDER, fits,
+    BEHIND_THE_SETS, Called, Finds, Found, LIBRARIES_LIE_IN, Library, Nowhere, SYSTEM_FOLDER, fits,
     in_folder, is_a_set, its_ending, may_lie_beside, means,
 };
 pub use library_places::{Folders, LibraryIn, LooksFor, OnlyIn, SaidAs, says_where};
@@ -102,8 +102,8 @@ pub use opening::{Opening, opens_again};
 pub use order::{Compare, Stands};
 pub use over::{StatusBlock, is_over};
 pub use own_data::{
-    AboveStack, Ends, Hears, IfItFails, LateData, Reason, Room, Whose, if_it_fails, third, turns,
-    turns_at_the_end,
+    AboveStack, Ends, Hears, IfItFails, ItsStack, LateData, Reason, Room, Whose, if_it_fails,
+    third, turns, turns_at_the_end,
 };
 pub use path::{
     DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name, names_in, names_no_folder,
