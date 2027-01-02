@@ -5,6 +5,29 @@
 use crate::GuestVa;
 use core::mem::{offset_of, size_of};
 
+/// For whom memory for an image is, when our `ntdll` asks for some.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u64)]
+pub enum WhoseImage {
+    /// A library that the program loads as it runs. It can go again.
+    ALibrarys = 0,
+    /// The program's own file. It stays until the program ends.
+    ThePrograms = 1,
+}
+impl WhoseImage {
+    /// Bare: a word of a call.
+    pub const fn from_raw(raw: u64) -> Option<Self> {
+        match raw {
+            0 => Some(WhoseImage::ALibrarys),
+            1 => Some(WhoseImage::ThePrograms),
+            _ => None,
+        }
+    }
+    /// Bare: the same word.
+    pub const fn as_u64(self) -> u64 {
+        self as u64
+    }
+}
 /// What may be done with a page.
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
