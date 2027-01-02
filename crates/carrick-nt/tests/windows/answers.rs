@@ -172,6 +172,8 @@ fn small_functions_answer_as_on_windows() {
             let path = format!("temp/carrick_node_small/{path}");
             files.file(&path, b"".as_slice()).expect("a name");
         }
+        let itself = files.file("program.exe", NODE_SMALL.read());
+        itself.expect("a name");
         let program = Program::with_files(&NODE_SMALL.read(), &files).expect("a program");
         let told = Parameters {
             command_line: "node_small.exe".into(),

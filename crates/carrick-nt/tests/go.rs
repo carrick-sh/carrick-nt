@@ -7,12 +7,15 @@
 mod common;
 use carrick::{How, Machine, Output};
 use carrick_conformance_nt::programs::kept;
-use carrick_nt::{Parameters, Program};
+use carrick_nt::{Folder, Parameters, Program};
 use common::*;
 
 fn go(file: &str) -> Program {
     let file = kept(file);
-    Program::new(&file).expect("it can start")
+    // Go's tests start themselves once more.
+    let mut files = Folder::default();
+    files.file("program.exe", &*file).expect("a name");
+    Program::with_files(&file, &files).expect("it can start")
 }
 fn tested(machine: &Machine, tests: &Program, words: &str, wrong: &str) -> Output {
     let told = Parameters {
