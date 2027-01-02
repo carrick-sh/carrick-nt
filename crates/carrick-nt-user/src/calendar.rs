@@ -55,6 +55,13 @@ fn months(year: u64) -> [u64; 12] {
     let second = if is_long { 29 } else { 28 };
     [31, second, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 }
+/// How many days this month has. `None` if there is no such month.
+///
+/// Bare: a year and a month for people, and a count of days.
+pub(crate) fn days_of(year: u16, month: u16) -> Option<u64> {
+    let nth = usize::from(month).checked_sub(1)?;
+    months(year.into()).get(nth).copied()
+}
 /// `SystemTimeToFileTime`: the other way round. `None` if there is no such day or no such hour. Nobody looks at the day of the week.
 ///
 /// The last year is 30827: so Microsoft's page says of `SYSTEMTIME`, and no day behind it has a count (`node_registry.json`).

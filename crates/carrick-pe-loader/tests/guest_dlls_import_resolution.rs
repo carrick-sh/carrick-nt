@@ -426,6 +426,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "SuspendThread",
             "SwitchToThread",
             "SystemTimeToFileTime",
+            "SystemTimeToTzSpecificLocalTime",
             "TerminateProcess",
             "TlsAlloc",
             "TlsFree",

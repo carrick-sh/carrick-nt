@@ -48,6 +48,7 @@ mod trace;
 mod unwind;
 mod version;
 mod words;
+mod zones;
 carrick_wire::mistakes_of!(
     adapters,
     address,
@@ -98,4 +99,5 @@ carrick_wire::mistakes_of!(
     unwind,
     version,
     words,
+    zones,
 );

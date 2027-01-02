@@ -2,11 +2,11 @@
 use crate::{gives, says, taken, time, GetSystemInfo, SetLastError};
 use carrick_nt_abi::{
     GuestVa, IoCounters, MemoryCounters, MoreMemoryCounters, NamedTimeZone, NtHandle, NtStatus,
-    ProcessUse, SystemInfo, SystemTime, Win32Error,
+    ProcessUse, SystemInfo, SystemTime, TimeZone, Win32Error,
 };
 use carrick_nt_user::{
     file_time, has_room, letters_of_place, memory_counters, milliseconds, place_of_user,
-    system_time, Chain, Shared64,
+    system_time, time_there, Chain, Shared64,
 };
 
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -185,6 +185,37 @@ pub unsafe extern "system" fn FileTimeToSystemTime(from: *const u64, to: *mut Sy
 #[no_mangle]
 pub unsafe extern "system" fn SystemTimeToFileTime(from: *const SystemTime, to: *mut u64) -> i32 {
     match file_time(&taken(from)) {
+        Some(its) => {
+            gives(to, its);
+            1
+        }
+        None => {
+            SetLastError(Win32Error::INVALID_PARAMETER);
+            0
+        }
+    }
+}
+/// What time it is in another zone. Without one it's the machine's, and that is UTC. Without such a time or zone, the place stays as it is.
+///
+/// Who calls it: SQLite in Node v26.15.1, for a time that a program wants as people there say it (`localtime`).
+///
+/// Citations:
+/// - Microsoft Learn: SystemTimeToTzSpecificLocalTime function, TIME_ZONE_INFORMATION structure
+///
+/// # Safety
+/// The times have to be there, and the zone if it isn't null.
+#[no_mangle]
+pub unsafe extern "system" fn SystemTimeToTzSpecificLocalTime(
+    zone: *const TimeZone,
+    from: *const SystemTime,
+    to: *mut SystemTime,
+) -> i32 {
+    let zone = if zone.is_null() {
+        TimeZone::UTC
+    } else {
+        taken(zone)
+    };
+    match time_there(&zone, &taken(from)) {
         Some(its) => {
             gives(to, its);
             1
