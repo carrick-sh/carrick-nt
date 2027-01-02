@@ -8,7 +8,7 @@ use crate::{
 use carrick::How;
 use carrick_conformance_nt::programs::{
     FIRST_CALLS, NODE_AGAIN, NODE_MORE, NODE_PRINTS, NODE_REGISTRY, NODE_SMALL, NODE_SPENDS,
-    SMALL_ANSWERS, TEXT_FLAGS, TEXT_RULES,
+    SMALL_ANSWERS, TEXT_FLAGS, TEXT_RULES, ZONES_AND_SIDS,
 };
 use carrick_nt::{Folder, IfMissing, Parameters, Program};
 
@@ -132,6 +132,29 @@ fn a_console_that_isnt_there_takes_no_title() {
         let (until_then, _) = theirs.split_once("  it is:").expect("its last question");
         let its = String::from_utf8(its.stdout.bytes).expect("a text");
         assert_eq!(its, until_then, "it isn't as on Windows");
+        nothing_is_left(machine);
+    })
+}
+/// What time it is in zones of the program's own. Then the program wants the name of a group of users, and ends there: nobody has written `AllocateAndInitializeSid`.
+#[test]
+fn it_is_as_late_elsewhere_as_on_windows() {
+    /// The first call of a program leaves another last error there, although it has worked. `docs/windows.md` has the difference.
+    const THE_FIRST: Exceptions = &[[
+        "2026-1-15 12:34:56.789 weekday 9: 1 error 777: 2026-1-15 18:4:56.789 weekday 4",
+        "2026-1-15 12:34:56.789 weekday 9: 1 error 0: 2026-1-15 18:4:56.789 weekday 4",
+    ]];
+    alone(|| {
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&ZONES_AND_SIDS, ""));
+        let theirs = recorded("zones_and_sids").execution.stdout_raw;
+        let (until_then, _) = theirs.split_once("0 numbers:").expect("the first name");
+        let until_then = but_for(until_then.as_bytes(), THE_FIRST);
+        let text = |its| String::from_utf8(its).expect("a text");
+        assert_eq!(
+            text(its.stdout.bytes),
+            text(until_then),
+            "it isn't as on Windows"
+        );
         nothing_is_left(machine);
     })
 }

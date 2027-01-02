@@ -456,7 +456,7 @@ fn two_threads_read_one_file() {
     })
 }
 
-// Opens a file and closes it again, as often as `[rbx + 8]` says. `[rbx]` is its name. It ends with 77, or with 1 if something is wrong: it gets
+// Opens a file, locks its first byte and closes it again, as often as `[rbx + 8]` says. `[rbx]` is its name. It ends with 77, or with 1 if something is wrong: it gets
 // the same handle each time, because the one before is free again.
 code!(
     opens_and_closes,
@@ -474,7 +474,27 @@ code!(
     "jnz 3f",
     "cmp rdx, 16",
     "jne 3f",
-    "mov r10, rdx",
+    "mov r13, rdx",
+    // Its status block, where the part begins, how long it is, its key, at once, alone.
+    "lea rax, [rbx + 0x100]",
+    "mov [rsp + 0x28], rax",
+    "lea rax, [rbx + 0x200]",
+    "mov [rsp + 0x30], rax",
+    "lea rax, [rbx + 0x208]",
+    "mov qword ptr [rax], 1",
+    "mov [rsp + 0x38], rax",
+    "mov qword ptr [rsp + 0x40], 0",
+    "mov qword ptr [rsp + 0x48], 1",
+    "mov qword ptr [rsp + 0x50], 1",
+    "mov r10, r13",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "mov eax, 114",
+    "syscall",
+    "test eax, eax",
+    "jnz 3f",
+    "mov r10, r13",
     "mov eax, 3",
     "syscall",
     "test eax, eax",
@@ -489,7 +509,7 @@ code!(
     "syscall",
     "ud2",
 );
-/// A closed file has gone, also while its program goes on.
+/// A closed file has gone, also while its program goes on, and so has its lock: otherwise a file would be full after 1,024 rounds.
 #[test]
 fn a_closed_file_leaves_nothing() {
     alone(|| {

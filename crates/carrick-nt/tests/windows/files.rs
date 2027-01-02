@@ -6,10 +6,10 @@ use crate::{
 };
 use carrick::How;
 use carrick_conformance_nt::programs::{
-    DELETE_RULES, FILE_OPENS, Kept, NULL_DEVICE, RENAME_RULES, WRITE_EDGES, WRITE_PARTIAL,
-    WRITE_RULES,
+    DELETE_RULES, FILE_LOCKS, FILE_OPENS, Kept, NULL_DEVICE, RENAME_RULES, WRITE_EDGES,
+    WRITE_PARTIAL, WRITE_RULES,
 };
-use carrick_nt::{Folder, Parameters, Program, Room};
+use carrick_nt::{Folder, IfMissing, Parameters, Program, Room};
 
 /// For what one of these programs has at the same time.
 fn room() -> Room {
@@ -143,6 +143,84 @@ fn in_memory_on(cpus: u32, what: &'static Kept, exceptions: Exceptions) {
 #[test]
 fn files_go_as_on_windows() {
     in_memory_on(1, &DELETE_RULES, &[])
+}
+/// Lines of `file_locks.exe` that are others here. `docs/windows.md` has the reasons.
+const LOCKS_DIFFER: Exceptions = &[
+    [
+        "  another handle's view writes there: 120",
+        "  another handle's view writes there: 0",
+    ],
+    ["  the copy is there: true", "  the copy is there: false"],
+];
+/// What a lock on a part of a file does: beside which others it comes, who reads and writes there, what an unlock has to name, which handles can do it, and when it goes. Nobody can wait for one yet, and
+/// a file has fewer of them than on Windows.
+#[test]
+fn parts_of_files_are_locked_as_on_windows() {
+    alone(|| {
+        let mut files = Folder::default();
+        files.in_memory(room()).expect("nobody else is called so");
+        let itself = files.file("app/file_locks.exe", FILE_LOCKS.read());
+        itself.expect("nobody else is called so");
+        let machine = machine(1);
+        // It asks for a view of the file too, and nobody has those yet.
+        let program = Program::from_files_if_missing(
+            r"C:\app\file_locks.exe",
+            &files,
+            IfMissing::EndsWhenCalled,
+        );
+        let program = program.expect("it can start");
+        let recorded = recorded("file_locks").execution.stdout_raw;
+        let parts = [
+            ("p", "shared, then shared by the same handle"),
+            ("r", "beside 10+10 another handle wants 0+10"),
+            ("u", "an unlock where nobody has anything"),
+            ("i", "shared at 10+10: its handle reads inside"),
+            ("a", "a handle to read"),
+            ("w", "shared without"),
+            ("e", "the handle is closed, and a copy"),
+            ("m", "shared at 5000 places"),
+        ];
+        let begins = parts.map(|(_, its)| recorded.find(its).expect(its));
+        let mut differ = vec![];
+        for (nth, (letter, _)) in parts.iter().enumerate() {
+            if ["w", "m"].contains(letter) {
+                continue;
+            }
+            let end = begins.get(nth + 1).copied();
+            let end = end.expect("the last part doesn't count");
+            let theirs = &recorded[begins[nth]..end];
+            let told = Parameters {
+                path: r"C:\app\file_locks.exe".to_string(),
+                command_line: format!("file_locks {letter}"),
+                environment: ["TEMP", "TMP"]
+                    .map(|name| (name.to_string(), r"C:\t".to_string()))
+                    .to_vec(),
+                ..Parameters::default()
+            };
+            let output = run(&machine, program.launch(&told).expect("it can start"));
+            let ours = String::from_utf8_lossy(&output.stdout.bytes).into_owned();
+            let ours = ours.replace("the folder goes: true\r\n", "");
+            for (ours, theirs) in ours.lines().zip(theirs.lines()) {
+                if ours != theirs && !LOCKS_DIFFER.contains(&[ours, theirs]) {
+                    differ.push(format!("{letter}: {ours}  (Windows: {theirs})"))
+                }
+            }
+            let (many, wanted) = (ours.lines().count(), theirs.lines().count());
+            if many != wanted {
+                differ.push(format!("{letter}: {many} lines  (Windows: {wanted})"))
+            }
+            let end = output.end;
+            if (end.how, end.code) != (How::Exited, 0) {
+                differ.push(format!("{letter}: {end:?}"))
+            }
+        }
+        assert!(
+            differ.is_empty(),
+            "it isn't as on Windows:\n{}",
+            differ.join("\n")
+        );
+        nothing_is_left(machine);
+    })
 }
 /// Questions of `rename_rules.exe` with another answer than on Windows, and what the kernel lacks for them.
 const RENAMES_DIFFER: &[&str] = &[

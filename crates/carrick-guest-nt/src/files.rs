@@ -26,6 +26,7 @@ use carrick_nt_payload::{DRIVE, FIRST, Kept};
 use carrick_nt_user::{
     Claim, Comes, FileAsked,
     changes::Keeps,
+    file_locks::Leaves,
     is_same_name, may_name,
     open_names::{Empties, Entry as NameEntry, IsOpen, Meets, OpenNr, Stands, goes},
 };
@@ -44,6 +45,7 @@ mod asked;
 mod bytes;
 #[cfg(test)]
 mod lists;
+pub(crate) mod locks;
 mod made;
 pub(crate) mod news;
 mod renamed;
@@ -203,6 +205,7 @@ impl<S: Sys> File<S> {
             self.listens_no_more(at)
         }
         if let Some(open) = self.handles.with(at, |its, _| its.open.take()) {
+            self.unlocks_all(at, Leaves::TheOpen(open.nr()));
             let stamps = made::a_name_goes(self.kernel.now().wall);
             self.session.closes(at, &self.node, open, stamps)
         }
@@ -736,13 +739,15 @@ pub(crate) fn asked<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let all: [(NtServiceId, Answers<S>); 6] = [
+    let all: [(NtServiceId, Answers<S>); 8] = [
         (NtServiceId::TellsFacts, tell),
         (NtServiceId::NtSetInformationFile, sets::sets),
         (NtServiceId::ListsFolder, list),
         (NtServiceId::KeepsFolder, keep_folder),
         (NtServiceId::TellsFolder, tell_folder),
         (NtServiceId::NtNotifyChangeDirectoryFile, watched::watch),
+        (NtServiceId::NtLockFile, locks::lock),
+        (NtServiceId::NtUnlockFile, locks::unlock),
     ];
     let its = all.into_iter().find(|(its, _)| *its == which);
     let (_, answers) = its.ok_or(Early::Unwritten)?;

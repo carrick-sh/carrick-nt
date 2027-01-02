@@ -10,6 +10,7 @@ use crate::{
     pipes::{ReadEnd, WriteEnd},
     port::{self, Port},
     sockets::{self, Socket},
+    threads::ThreadNr,
     waits::Waitable,
 };
 use carrick_kernel::{Cx, LastOut, Stream};
@@ -248,13 +249,20 @@ pub(crate) fn let_go<S: Sys>(cx: &mut Cx<'_, S>, object: Object<S>) -> Result<()
     }
 }
 /// The same as the process ends.
-pub(crate) fn let_go_at_the_end<S: Sys>(last: &mut LastOut<'_, S>, object: Object<S>) {
+pub(crate) fn let_go_at_the_end<S: Sys>(
+    last: &mut LastOut<'_, S>,
+    whose: ThreadNr,
+    object: Object<S>,
+) {
     match &object {
         Object::Port(port) => port::let_go_at_the_end(last, port),
         Object::Job(job) => jobs::let_go_at_the_end(last, job),
         Object::Socket(socket) => sockets::let_go_at_the_end(last, socket),
         Object::File(_) if wrong!(AKilledProgramHasItsFilesOpen) => {}
-        Object::File(file) => file.one_less(&mut last.at()),
+        Object::File(file) => {
+            file.its_program_ends(&mut last.at(), whose);
+            file.one_less(&mut last.at())
+        }
         Object::Input(_)
         | Object::Output(_)
         | Object::Waitable(..)

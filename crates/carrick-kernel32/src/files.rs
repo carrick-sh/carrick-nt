@@ -28,6 +28,25 @@ extern "system" {
         shares: u32,
         options: u32,
     ) -> NtStatus;
+    fn carrick_lock_part(
+        file: NtHandle,
+        event: NtHandle,
+        routine: GuestVa,
+        context: GuestVa,
+        block: *mut IoStatusBlock,
+        from: GuestVa,
+        len: GuestVa,
+        key: u32,
+        at_once: u32,
+        alone: u32,
+    ) -> NtStatus;
+    fn carrick_unlock_part(
+        file: NtHandle,
+        block: *mut IoStatusBlock,
+        from: GuestVa,
+        len: GuestVa,
+        key: u32,
+    ) -> NtStatus;
     fn carrick_flush(pipe: NtHandle) -> NtStatus;
     fn carrick_open_file(
         path: *const u16,
@@ -521,6 +540,130 @@ pub(crate) unsafe fn write_to(
         tells_its_event(at)
     }
     says(status)
+}
+/// A length in two halves, as the calls for locks have it.
+fn whole(low: u32, high: u32) -> u64 {
+    u64::from(high) << 32 | u64::from(low)
+}
+/// `block` is where the kernel says how it went, and `from` where the first byte's place is.
+unsafe fn locks(
+    file: NtHandle,
+    (block, from): (*mut IoStatusBlock, GuestVa),
+    len: u64,
+    (at_once, alone): (bool, bool),
+) -> NtStatus {
+    let (none, nobody) = (GuestVa::NULL, NtHandle::NULL);
+    let len = GuestVa::new(&raw const len as u64);
+    let [at_once, alone] = [at_once, alone].map(u32::from);
+    carrick_lock_part(
+        file, nobody, none, none, block, from, len, 0, at_once, alone,
+    )
+}
+/// Locks a part of a file, shared or alone. **It doesn't wait yet:** without "at once" it gets what is free, and hears `ERROR_INVALID_FUNCTION` if somebody has it.
+///
+/// A program that gives an event finds it set, also after a no (`file_locks.json`).
+///
+/// Who calls it: SQLite in Node, always with "at once".
+///
+/// Citations:
+/// - Microsoft Learn: LockFileEx function
+///
+/// # Safety
+/// The record has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn LockFileEx(
+    file: NtHandle,
+    flags: u32,
+    reserved: u32,
+    low: u32,
+    high: u32,
+    at: *mut Overlapped,
+) -> i32 {
+    // `LOCKFILE_FAIL_IMMEDIATELY` and `LOCKFILE_EXCLUSIVE_LOCK`. Nobody minds the other bits.
+    const AT_ONCE: u32 = 1;
+    const ALONE: u32 = 2;
+    if reserved != 0 || at.is_null() {
+        return yes(Err(Win32Error::INVALID_PARAMETER));
+    }
+    let how = (flags & AT_ONCE != 0, flags & ALONE != 0);
+    let status = at_once(at, core::ptr::null_mut(), None, |block, from| {
+        locks(file, (block, from), whole(low, high), how)
+    });
+    if matches!(
+        status,
+        NtStatus::STATUS_SUCCESS | NtStatus::STATUS_LOCK_NOT_GRANTED
+    ) {
+        tells_its_event(at)
+    }
+    says(status)
+}
+/// Unlocks a part. It has to be the very one that was locked.
+///
+/// Who calls it: SQLite in Node.
+///
+/// Citations:
+/// - Microsoft Learn: UnlockFileEx function
+///
+/// # Safety
+/// The record has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn UnlockFileEx(
+    file: NtHandle,
+    reserved: u32,
+    low: u32,
+    high: u32,
+    at: *mut Overlapped,
+) -> i32 {
+    if reserved != 0 || at.is_null() {
+        return yes(Err(Win32Error::INVALID_PARAMETER));
+    }
+    let from = taken(&raw const (*at).from);
+    unlocks(file, from, whole(low, high))
+}
+/// Bare: a place in a file, and a count of bytes.
+unsafe fn unlocks(file: NtHandle, from: u64, len: u64) -> i32 {
+    let mut block = IoStatusBlock::default();
+    let [from, len] = [&raw const from, &raw const len].map(|its| GuestVa::new(its as u64));
+    says(carrick_unlock_part(file, &mut block, from, len, 0))
+}
+/// Locks a part of a file alone, or says at once that somebody has it.
+///
+/// Who calls it: nobody on our way so far. It's [`LockFileEx`] without a record.
+///
+/// Citations:
+/// - Microsoft Learn: LockFile function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn LockFile(
+    file: NtHandle,
+    from_low: u32,
+    from_high: u32,
+    low: u32,
+    high: u32,
+) -> i32 {
+    let mut block = IoStatusBlock::default();
+    let from = whole(from_low, from_high);
+    let at = (&raw mut block, GuestVa::new(&raw const from as u64));
+    says(locks(file, at, whole(low, high), (true, true)))
+}
+/// Unlocks a part that [`LockFile`] or [`LockFileEx`] has locked.
+///
+/// Citations:
+/// - Microsoft Learn: UnlockFile function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn UnlockFile(
+    file: NtHandle,
+    from_low: u32,
+    from_high: u32,
+    low: u32,
+    high: u32,
+) -> i32 {
+    unlocks(file, whole(from_low, from_high), whole(low, high))
 }
 /// How a read, a write or a wait for somebody has gone. If it still goes on, that is an error, or this waits for its event. Whoever has given it no event can't wait.
 ///

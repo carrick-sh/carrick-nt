@@ -178,8 +178,13 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
     - A program that watches one folder alone can hear that too because of very much that has happened further down. Windows may not do that, and nobody has asked it.
     - News that no call has read yet have a limit like all else that the kernel keeps. Beyond it the next call says 0 bytes too.
     - **`ReadDirectoryChangesW` isn't there yet,** and no library of ours has `NtNotifyChangeDirectoryFile` either. The kernel can tell a program of new files and folders, and not yet of those that go, move or change.
+- **A program can lock a part of a file, shared or alone** (`LockFileEx`, `LockFile`, `file_locks.json`). Who gets in beside whom, who can read and write there, and what an unlock has to name is as on Windows. These are the differences:
+  - **Nobody can wait for a lock yet.** Whoever doesn't say "at once" gets a part that is free. If somebody has it, the call says error 1, or `0xc0000002`: nobody has written the rest. Nor does a port of completions hear of a lock that came at once.
+  - A file can have 1,024 locks, and all files of a container 4,096. One more says error 1450. Both numbers are ours. On Windows 5,000 went well.
+  - There is no view of a file yet, so nobody writes into a locked part by one (`CreateFileMappingW` says error 120).
+  - **A read and a write look for locks once, as they begin.** So a long write can still put bytes into a part that somebody has locked since then. Nobody has asked Windows. Programs that all lock what they use never see it.
 - **`NtSetInformationFile` knows six classes:** 4 for times and marks, 10 and 65 for another name, 13 and 64 for a delete, and 20 for a length. All are there, in `C:\t`. Elsewhere nobody gets that right, so a good call ends with `0xc0000022`. Every other class up to 80 says that nobody has written it (`0xc0000002`), and so do all six for a pipe, for `NUL` and for a program's input and output. If a program makes two mistakes at once, we look at the class, the length, the handle and its rights, in the order of Windows (`copy_rules.json`).
-- **`CopyFileW` copies a file into `C:\t` with its bytes, its marks and the time of its last write** (`copy_rules.json`). If the disk is full in the middle of a copy, it says 112, and a part of the second file is there. Nobody has asked Windows what is left then. `CreateHardLinkW` says what is wrong with a call, and then error 5, where Windows would do it. So does `MoveFileExW` for everything outside of `C:\t`. These are the differences:
+- **`CopyFileW` copies a file into `C:\t` with its bytes, its marks and the time of its last write** (`copy_rules.json`). If the disk is full in the middle of a copy, it says 112, and a part of the second file is there. Nobody has asked Windows what is left then. If somebody has locked a part of the first file, the copy ends with error 33 as on Windows, but there the second file is gone (`file_locks.json`), and here what was copied until then stays. `CreateHardLinkW` says what is wrong with a call, and then error 5, where Windows would do it. So does `MoveFileExW` for everything outside of `C:\t`. These are the differences:
   - Outside of `C:\t`, `MoveFileExW` says 5 if a folder is to go into itself, and 3 if a file is where a folder should be. Windows says 87 to both (`rename_rules.json`), and so do we in `C:\t`.
   - `MoveFileExW` says 87 to the flags `MOVEFILE_DELAY_UNTIL_REBOOT` and `MOVEFILE_CREATE_HARDLINK`. No machine here starts again, and nobody has asked Windows about those two. All others are taken and change nothing. So it was for the six that Windows was asked about, and nobody has the last of them (`copy_rules.json`).
   - `SetFileInformationByHandle` says 1 for `FileAllocationInfo` and `FileIoPriorityHintInfo`, because nobody has written them.
@@ -395,6 +400,7 @@ A program can make a socket, give it an address and ask what it remembers. Nobod
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
+- `SystemTimeToTzSpecificLocalTime` without a zone says what time it is on UTC, because our machine is there. For a summer without a year it takes the year that it is in the zone without summer time. Nobody has asked about a summer that begins or ends right at New Year, where that could make a difference, nor about a day of the week above 7.
 - `CancelSynchronousIo` doesn't wait until the call has ended, as Microsoft's page says. So it comes back at once also if that thread is suspended, and the call ends when the thread goes on. A handle needs the right `THREAD_TERMINATE`, also as that page says, and a thread of another program can be meant.
 - `CancelSynchronousIo` can say yes to a call that then ends well, if it did so at the same moment. Microsoft's page allows that. A flush can do it also if its thread was suspended while the last byte was read.
 - A flush that is cancelled says error 995, and a handle that can only read says error 5 to a flush. If the other side has gone before the flush begins, the flush says yes if all was read, and error 109 if not.
@@ -416,6 +422,8 @@ We chose these, and real Windows may do something else.
 - A copy of a program's handle has the right to end it if `DuplicateHandle` asks for that, also if the first one hasn't. Microsoft's page says that a copy can have more rights in some cases, and Go ends a child that way.
 - `CreateProcessW` with a list that names one handle twice says error 87.
 - A second `NtNotifyChangeDirectoryFile` by a handle whose first one still waits says `0xc0000002`, which is ours: nobody has written it. Microsoft's pages don't say what Windows does.
+- If a program has locked a part of a file and closes its own handle while another program still has a copy, the lock stays until the first program ends or the last copy is closed.
+- A read that begins behind the end of a file and in a part that somebody has locked hears of the lock, and not of the end.
 - `DuplicateHandle` with `DUPLICATE_CLOSE_SOURCE` and null for the other program closes the handle and says yes, also if there was no such handle. Windows was asked only about one that was there (`child_rules.json`).
 - Rights such as `MAXIMUM_ALLOWED` and `GENERIC_ALL` don't bring any other right along. Windows was asked only about handles that were opened to look, to wait or to change something.
 - `OpenProcess` says error 87 for the number of a program that is over, also while somebody still has a handle of it. It says the same for a number that is no multiple of 4.
@@ -565,6 +573,9 @@ No program on our way needs one of these. The libraries of Go and Rust use none 
 
 **Texts** (`text_rules.json`)
 - `WideCharToMultiByte` refuses a program's own letter for what can't be written, with error 87. Windows takes it, and says that it wasn't used.
+
+**What time it is elsewhere** (`zones_and_sids.json`)
+- The first `SystemTimeToTzSpecificLocalTime` of a program works on Windows and still sets the last error to 0. Ours leaves it as it is, as each later one does.
 
 **Which letters are the same but for their size** (`node_small.json`)
 - `CompareStringOrdinal` and names of files take this from Rust's table, which follows a new Unicode. Windows' table is older, and it has some pairs that Rust writes with two letters. So rare letters differ, above all those of scripts that have got two sizes lately: Georgian and Cherokee, for example. The recording names each stretch of letters where that is so, with the neighbours next to it. We build no table of our own for that, because no program on our way needs one.

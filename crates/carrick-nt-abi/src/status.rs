@@ -115,6 +115,18 @@ impl NtStatus {
     /// STATUS_INSUFFICIENT_RESOURCES (0xC000009A): The kernel has no room for it.
     pub const STATUS_INSUFFICIENT_RESOURCES: Self = Self(0xC000_009A);
 
+    /// STATUS_FILE_LOCK_CONFLICT (0xC0000054): somebody has locked these bytes, and they can't be read or written.
+    pub const STATUS_FILE_LOCK_CONFLICT: Self = Self(0xC000_0054);
+
+    /// STATUS_LOCK_NOT_GRANTED (0xC0000055): somebody has some of this part of a file.
+    pub const STATUS_LOCK_NOT_GRANTED: Self = Self(0xC000_0055);
+
+    /// STATUS_RANGE_NOT_LOCKED (0xC000007E): nobody has locked this very part, or somebody else has.
+    pub const STATUS_RANGE_NOT_LOCKED: Self = Self(0xC000_007E);
+
+    /// STATUS_INVALID_LOCK_RANGE (0xC00001A1): the last byte of this part would have no number.
+    pub const STATUS_INVALID_LOCK_RANGE: Self = Self(0xC000_01A1);
+
     /// STATUS_INVALID_HANDLE (0xC0000008): An invalid handle was specified.
     pub const STATUS_INVALID_HANDLE: Self = Self(0xC000_0008);
 

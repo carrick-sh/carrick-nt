@@ -781,7 +781,7 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
             core::mem::forget(its);
         } else {
             for (nth, held) in its.apart().enumerate() {
-                objects::let_go_at_the_end(last, held.object);
+                objects::let_go_at_the_end(last, self.number, held.object);
                 if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
                     last.pauses()
                 }

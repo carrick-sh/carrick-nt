@@ -8,6 +8,7 @@
 use crate::{
     budget::{Amount, Budget, Full, Taken},
     door::{self, Early},
+    files::locks::LocksOf,
     letters::Letters,
     life::ThreadLife,
     nt::{Nt, NtThread},
@@ -336,6 +337,8 @@ pub(crate) struct Session<S: Sys> {
     pub(crate) pipes: Locked<NamedPipes<S>, ObjectL, S>,
     /// Who has which file open, and by which name. Nobody has this lock and another one at once, but for that of a tree of files.
     pub(crate) opens: Locked<OfContainer<S>, ObjectL, S>,
+    /// Who has which part of a file locked. Nobody has this lock and another one at once, but for the turns of a file.
+    pub(crate) locks: Locked<LocksOf<S>, ObjectL, S>,
     /// Those that have loaded, and haven't ended.
     pub(crate) programs: Locked<Programs<S>, ObjectL, S>,
     /// Who has which port. Nobody has this lock and another one at once.
@@ -361,6 +364,7 @@ impl<S: Sys> Session<S> {
             names: Locked::new(Names(Map::default())),
             pipes: Locked::new(NamedPipes::default()),
             opens: Locked::new(OfContainer::none(MOST_OPENS)),
+            locks: Locked::new(LocksOf::none()),
             programs: Locked::new(Programs::none()),
             net: Locked::new(TheNet::NONE),
             records: Ref::new(at, &kind.budgets, Budget::new(MOST_RECORDS))?,
@@ -380,7 +384,9 @@ impl<S: Sys> Pooled for Session<S> {
         check(
             is_empty,
             "all files are closed, and one still counts as open",
-        )
+        );
+        let is_empty = self.locks.with(at, |all, _| all.is_empty());
+        check(is_empty, "all files are closed, and one is still locked")
     }
 }
 /// Whether it counts for its name already.

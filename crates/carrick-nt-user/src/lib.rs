@@ -15,6 +15,7 @@ mod dispatch;
 mod environment;
 mod exact;
 mod file_asked;
+pub mod file_locks;
 mod heap;
 mod host_names;
 mod keys;
@@ -57,6 +58,7 @@ mod trace;
 mod unwind;
 mod version;
 mod words;
+mod zones;
 
 // An image, and a place in it, as the reader of program files has them. The lists of handlers are in our kernel.
 pub use adapters::{adapters, last_error_after};
@@ -146,3 +148,4 @@ pub use unwind::{
 };
 pub use version::{adds_condition, is_wanted};
 pub use words::Message;
+pub use zones::time_there;
