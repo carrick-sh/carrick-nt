@@ -59,4 +59,6 @@ carrick_wire::mistakes! {
     SomeBytesAreEnough => ["carrick-nt-user writes::bytes_go_where_they_go_on_windows" says "`a write of 4 from a page that isn't there: 0 error 1784"];
     /// A handle that may only read flushes the file.
     AnybodyFlushes => ["carrick-nt-user writes::bytes_go_where_they_go_on_windows" says "`  a flush: 0 error 5"];
+    /// A read is taken back, and its news are kept beside all others, however many those are.
+    NewsComeBackWithoutEnd => ["carrick-nt-user open_names::watch::model::news_that_come_back_are_the_first_ones" says "that is more than may be kept"];
 }

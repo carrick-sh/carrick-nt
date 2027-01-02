@@ -3,13 +3,16 @@
 //!
 //! **Every open is here, also one that only asks,** from the look that lets it in to its [end](closes). A file counts its handles itself ([`File`](crate::files::File)), and closes with the last one.
 use crate::{
-    files::{WHOSE, attributes},
+    files::{
+        WHOSE, attributes,
+        news::{OurLog, Tale, Watched},
+    },
     mutexes::Session,
 };
 use carrick_files::{FileId, HasNames, Kind, Node, Refused, Seen, SeenNode, Stamps};
-use carrick_mem::{Map, Sys, TakeError, Vacant};
+use carrick_mem::{Map, Ref, Sys, TakeError, Vacant};
 use carrick_nt_abi::FileMarks;
-use carrick_nt_user::open_names::news::{Log, Tale, Tells};
+use carrick_nt_user::open_names::news::{Tells, WatchKey};
 use carrick_nt_user::{
     Openers,
     changes::{Mapped, What},
@@ -22,10 +25,7 @@ use carrick_sync::{At, Drain, Law, Level, Locked, MayAllocate, ObjectL};
 use carrick_wire::check;
 #[cfg(carrick_planted)]
 use carrick_wire::wrong;
-use core::{
-    marker::PhantomData,
-    ops::{Deref, DerefMut},
-};
+use core::marker::PhantomData;
 
 #[cfg(test)]
 mod tests;
@@ -65,33 +65,12 @@ impl<S: Sys> Lists for Ours<S> {
     type Files = List<TheFile, Openers, S>;
     type Names = List<TheName, NameRecord<Self::Log>, S>;
     type Opens = List<OpenNr, OpenRecord, S>;
-}
-/// Nobody can watch a folder yet, so there is nothing to tell, and no name has a log.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum NoNews {}
-impl Tale for NoNews {
-    type Link = ();
-    fn inside(self, (): ()) -> NoNews {
-        self
-    }
-}
-/// So nobody can make one, and it takes no memory.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum NoLog {}
-impl Deref for NoLog {
-    type Target = Log<NoNews>;
-    fn deref(&self) -> &Log<NoNews> {
-        match *self {}
-    }
-}
-impl DerefMut for NoLog {
-    fn deref_mut(&mut self) -> &mut Log<NoNews> {
-        match *self {}
-    }
+    type Watches = List<WatchKey, Ref<Watched<S>>, S>;
 }
 impl<S: Sys> Tells for Ours<S> {
-    type Tale = NoNews;
-    type Log = NoLog;
+    type Watch = Ref<Watched<S>>;
+    type Tale = Tale<S>;
+    type Log = OurLog<S>;
 }
 /// Memory for one more open.
 pub(crate) fn rooms<S: Sys, H: MayAllocate>(
@@ -121,6 +100,7 @@ impl<S: Sys> OfContainer<S> {
     /// Bare: a count.
     pub(crate) fn none(most: u32) -> OfContainer<S> {
         OfContainer(OpenNames::none(
+            List(Map::new()),
             List(Map::new()),
             List(Map::new()),
             List(Map::new()),

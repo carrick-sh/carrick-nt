@@ -268,6 +268,8 @@ pub enum NtServiceId {
     SendsToSocket = 111,
     /// Our own: a socket sends nothing more (`shutdown`). Its handle.
     ShutsSocket = 112,
+    /// Reads what happens to the names in a folder (`NtNotifyChangeDirectoryFile`).
+    NtNotifyChangeDirectoryFile = 113,
 }
 
 impl NtServiceId {
@@ -387,6 +389,7 @@ impl NtServiceId {
             110 => Some(Self::ReceivesFromSocket),
             111 => Some(Self::SendsToSocket),
             112 => Some(Self::ShutsSocket),
+            113 => Some(Self::NtNotifyChangeDirectoryFile),
             _ => None,
         }
     }
@@ -513,6 +516,7 @@ impl fmt::Debug for NtServiceId {
             Self::ReceivesFromSocket => write!(f, "ReceivesFromSocket (110)"),
             Self::SendsToSocket => write!(f, "SendsToSocket (111)"),
             Self::ShutsSocket => write!(f, "ShutsSocket (112)"),
+            Self::NtNotifyChangeDirectoryFile => write!(f, "NtNotifyChangeDirectoryFile (113)"),
         }
     }
 }
@@ -632,6 +636,7 @@ impl fmt::Display for NtServiceId {
             Self::ReceivesFromSocket => write!(f, "ReceivesFromSocket"),
             Self::SendsToSocket => write!(f, "SendsToSocket"),
             Self::ShutsSocket => write!(f, "ShutsSocket"),
+            Self::NtNotifyChangeDirectoryFile => write!(f, "NtNotifyChangeDirectoryFile"),
         }
     }
 }

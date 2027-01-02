@@ -271,7 +271,7 @@ impl Calls<Model> for Who<'_> {
         let before = (core.its.lock().expect("nobody fails").all).insert(nr, its);
         assert!(before.is_none(), "two have one number");
         if let Some(how) = core.has_tried(nr, finds) {
-            ends(self, &told.0, how)
+            ends(self, &told.0, how, None)
         }
         Ok(())
     }
@@ -392,7 +392,7 @@ impl Machine {
                     its = all.core.news.wait(its).expect("nobody fails")
                 };
                 drop(its);
-                ends(&mut Who(&all, HIDDEN), &told.0, how)
+                ends(&mut Who(&all, HIDDEN), &told.0, how, None)
             }
         })
     }

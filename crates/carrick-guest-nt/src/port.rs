@@ -384,6 +384,10 @@ pub(crate) fn bind<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) ->
         Object::Named(its) if its.handled().goes_on => {
             Ok(its.bound().to(&mut cx.at, Binding(port, key))?)
         }
+        Object::File(its) if its.goes_on() => {
+            let its = its.listens(cx, me)?;
+            Ok(its.bound.to(&mut cx.at, Binding(port, key))?)
+        }
         // Nothing of these goes on after its call, so no packet would ever come.
         Object::Named(_)
         | Object::Input(_)

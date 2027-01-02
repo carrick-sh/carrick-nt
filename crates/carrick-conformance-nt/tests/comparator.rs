@@ -13,6 +13,7 @@ fn make_test_receipt(exit_code: i32, stdout: &[u8], stderr: &[u8]) -> OracleRece
             os: "Windows Server 2025 Datacenter".to_string(),
             build: "10.0.26100.1742".to_string(),
             container_image: "mcr.microsoft.com/windows/nanoserver:ltsc2025".to_string(),
+            user: None,
         },
         None,
         b"fake-binary",

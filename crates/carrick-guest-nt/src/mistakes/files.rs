@@ -56,6 +56,22 @@ carrick_wire::mistakes! {
     TheImagesFolderIsFound => ["carrick-nt a_full_folder_takes_no_more" says "the first"];
     /// The way up from a file ends in the folder in memory, which has no name there.
     AFolderInMemoryHasNoName => ["carrick-nt names_stay_as_they_were_made" says "path 0"];
+    /// Somebody opens a file that is there, and whoever watches its folder hears that it's new.
+    AnOpenIsToldAsNew => ["carrick-nt a_read_hears_of_new_names" says "four changes while nobody reads"];
+    /// Somebody takes the news of another one up from a folder in the middle, and says the way to their own.
+    TheWayBeginsAtTheFile => ["carrick-guest-nt files::news::tests::whoever_takes_news_along_says_their_way" says "by its own way"];
+    /// Whoever watches the drive hears a name without the folder in memory.
+    AWayLeavesOutTheMemory => ["carrick-nt a_watch_of_all_below_hears_the_way" says "from ``"];
+    /// The second one of some news begins where the first one ends, and a program finds it where a number can't be.
+    NewsLieWithoutGaps => ["carrick-nt a_read_hears_of_new_names" says "how long all of it is"];
+    /// News that nobody has read yet are no records of the container.
+    NewsCountForNobody => ["carrick-nt news_that_nobody_reads_have_a_limit" says "nothing is left for the last one"];
+    /// A way through many folders with long names is as much as one short name.
+    LongNewsAreOneRecord => ["carrick-guest-nt files::news::tests::whoever_takes_news_along_says_their_way" says "51,000 bytes of names"];
+    /// A read that waits is none either.
+    AReadCountsForNobody => ["carrick-nt a_read_counts_for_its_container" says "one record too few"];
+    /// There is no room for a read, and the watch has it all the same. So nobody can ever read there again.
+    ARefusedReadStaysInTheWatch => ["carrick-nt a_read_counts_for_its_container" says "once there is room"];
     /// A file in memory has a number that a file of the image has too.
     TwoFilesHaveOneNumber => ["carrick-nt each_file_has_a_number_of_its_own" says "two files have one number"];
     /// The folder of the first container is there for all others.

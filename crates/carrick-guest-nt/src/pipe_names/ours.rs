@@ -255,6 +255,7 @@ impl<S: Sys> Sided<S> {
                 Sided::Server(its) => its.door.clone(),
                 Sided::Comer(..) => None,
             },
+            news: None,
         }
     }
     /// Where this handle may read.
@@ -592,12 +593,13 @@ fn one_way<S: Sys>(
     let (reads, writes) = pipes::new(cx, all, size, taken, Some(&all.going.operations))?;
     Ok((Some(reads), Some(writes)))
 }
+/// Whoever reads there waits until the other end goes.
 #[inline(never)]
-fn new_door<S: Sys>(
+pub(crate) fn new_door<S: Sys>(
     cx: &mut Cx<'_, S>,
     all: &'static AllPipes<S>,
     session: &Session<S>,
-) -> Result<(Reader<S>, Ref<Door<S>>), NoServer> {
+) -> Result<(Reader<S>, Ref<Door<S>>), Early> {
     let by = cx.process().container().tally().clone();
     let (reader, end) = all.pipes.open(&mut cx.at, Pages(1), &by)?;
     let door = Door {

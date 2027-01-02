@@ -21,7 +21,7 @@ mod ours;
 #[cfg(test)]
 mod tests;
 pub(crate) use calls::{Local, asked, tell_name};
-pub(crate) use ours::{Door, Gated, Inside, NamedPipes, Server, Side, Sided};
+pub(crate) use ours::{Door, Gated, Inside, NamedPipes, Server, Side, Sided, new_door};
 
 /// Which way the bytes go, as the server has said it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

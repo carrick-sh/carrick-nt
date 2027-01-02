@@ -70,4 +70,20 @@ carrick_wire::mistakes! {
     NewsWithoutMemoryVanish => ["carrick-nt-user open_names::model::without_memory_some_news_are_lost_and_that_is_told" says "nobody has said what is missing"];
     /// A folder gets its log after something was lost there, and the log doesn't begin with that.
     ANewLogForgetsALoss => ["carrick-nt-user open_names::model::a_log_that_comes_later_begins_with_the_loss" says "the loss comes first"];
+    /// Two bring the same news to somebody who watches, and both count.
+    NewsComeTwice => ["carrick-nt-user open_names::watch::model::two_who_bring_news_bring_each_once" says "each comes once, in order"];
+    /// A read is taken back, and news that were for it go with it.
+    ACancelTakesNewsAlong => ["carrick-nt-user open_names::watch::model::a_read_that_is_taken_back_loses_nothing" says "the next read hears it"];
+    /// A folder goes, and whoever waits for its news isn't told.
+    AReadOutlivesItsFolder => ["carrick-nt-user open_names::watch::model::a_folder_that_goes_ends_the_read" says "deadlock"];
+    /// Whoever brings news has taken the door out of the watch, and is ended before it's open.
+    AnEndedProgramOpensNoDoor => ["carrick-nt-user open_names::watch::model::an_ended_program_still_opens_the_door" says "deadlock"];
+    /// Somebody begins to watch, and doesn't look for what came between that and being found.
+    WhoeverComesDoesntLook => ["carrick-nt-user open_names::model::whoever_begins_to_watch_misses_nothing" says "news lie in the log"];
+    /// A read is over at once, and its door goes while the watch is held.
+    ADoorGoesInTheHold => ["carrick-nt-user open_names::watch::model::a_folder_that_goes_ends_the_read" says "something goes in the watch's hold"];
+    /// Any number of programs may watch a folder.
+    AnyNumberWatches => ["carrick-nt-user open_names::model::no_more_watch_than_may" says "one more than may be watches"];
+    /// News that went no further than their folder go up with the next ones.
+    OldNewsGoUpLater => ["carrick-nt-user open_names::model::old_news_dont_go_up_later" says "only this is new"];
 }

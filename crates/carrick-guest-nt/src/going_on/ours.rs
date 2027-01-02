@@ -6,8 +6,8 @@ use super::{
 use crate::{
     budget::{Amount, Taken},
     door::{Early, says_status},
+    files::Asked,
     nt::NtThread,
-    pipe_names::Sided,
     pipes::Between,
     port::Place,
     threads::ThreadNr,
@@ -104,6 +104,8 @@ pub(crate) struct Going<S: Sys> {
     caller: usize,
     /// What the calls that wait know of the pipe. `None` for a server that waits for somebody.
     between: Option<Ref<Between<S>>>,
+    /// Only for a read of a folder's news. It knows what has come of it, and hears of the end as this goes, also if nobody is told.
+    news: Option<Ref<Asked<S>>>,
     _taken: Taken<S>,
 }
 impl<S: Sys> Pooled for Going<S> {
@@ -130,11 +132,12 @@ impl<S: Sys> Ends<S> for Going<S> {
             match self.told.does {
                 Does::Reads => between.are_read(here.at, bytes),
                 Does::Writes => between.are_put(here.at, bytes),
-                Does::Meets => {}
+                Does::Meets | Does::Watches => {}
             }
         }
+        let answer = self.news.as_ref().map(|news| news.is_over(here, how));
         let is_its_call = who(here.me.word()) == self.caller;
-        ends(&mut Teller { here, is_its_call }, &self.told, how)
+        ends(&mut Teller { here, is_its_call }, &self.told, how, answer)
     }
 }
 /// Bare: an address that nobody looks at.
@@ -279,6 +282,7 @@ pub(crate) struct Wants<S: Sys> {
     pub(crate) does: Does,
     pub(crate) side: Ref<Side<S>>,
     pub(crate) between: Option<Ref<Between<S>>>,
+    pub(crate) news: Option<Ref<Asked<S>>>,
     pub(crate) memory: UserRange,
     pub(crate) block: UserRange,
     pub(crate) record: Record,
@@ -367,6 +371,7 @@ fn record<S: Sys>(
         },
         caller: who(cx.me.word()),
         between: wants.between,
+        news: wants.news,
         _taken: taken,
     };
     Ok(Ref::new(
@@ -404,6 +409,7 @@ pub(crate) fn a_read<S: Sys>(
         },
         caller: 0,
         between: Some(between),
+        news: None,
         _taken: for_this,
     };
     Ref::new(&mut cx.at, &all.going, its)
@@ -416,11 +422,12 @@ pub(crate) enum Whose {
     /// `CancelIo`.
     ThisThread(ThreadNr),
 }
-/// The three places at which a side can have operations: what it reads, what it writes, and its door.
+/// The places at which a handle can have operations: what it reads, what it writes, its door, and the door of a read that waits for a folder's news.
 pub(crate) struct Sides<S: Sys> {
     pub(crate) reads: Option<Ref<Side<S>>>,
     pub(crate) writes: Option<Ref<Side<S>>>,
     pub(crate) door: Option<Ref<Side<S>>>,
+    pub(crate) news: Option<Ref<Side<S>>>,
 }
 struct Canceller<'a, 'c, S: Sys> {
     cx: &'a mut Cx<'c, S>,
@@ -451,6 +458,7 @@ impl<S: Sys> Cancels<Ours<S>> for Canceller<'_, '_, S> {
             Does::Reads => &self.sides.reads,
             Does::Writes => &self.sides.writes,
             Does::Meets => &self.sides.door,
+            Does::Watches => &self.sides.news,
         };
         match side {
             Some(side) if is_meant => self.all.cancels(&mut self.cx.here(), side, its.nr),
@@ -461,18 +469,15 @@ impl<S: Sys> Cancels<Ours<S>> for Canceller<'_, '_, S> {
         self.cx.breathe().map_err(|_| Early::Dying)
     }
 }
-/// Whether there was one. It doesn't wait for their ends.
+/// Whether there was one. It doesn't wait for their ends. Nobody keeps the handle's object for this, because otherwise its last handle couldn't go meanwhile.
 #[inline(never)]
 pub(crate) fn cancel<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    its: Sided<S>,
+    (hears, sides): (Ref<Hears<S>>, Sides<S>),
     record: Option<Record>,
     whose: Whose,
 ) -> Result<bool, Early> {
-    let (hears, sides) = (its.hears().clone(), its.sides());
-    // Otherwise its last handle couldn't go meanwhile.
-    drop(its);
     let all = cx.operations(&me.process.kind.pipes.going.operations)?;
     let mut who = Canceller {
         cx,
