@@ -50,6 +50,7 @@ use news::{HandsOver, Leaving, News};
 #[cfg(test)]
 mod model;
 pub mod news;
+pub mod watch;
 
 /// A file or a folder, whatever its names are.
 ///
