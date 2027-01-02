@@ -97,7 +97,7 @@ impl Drop for Block {
     }
 }
 /// Puts one more into a list, if there is memory for that.
-fn puts<T>(to: &mut Vec<T>, its: T) -> Result<(), NtStatus> {
+pub(super) fn puts<T>(to: &mut Vec<T>, its: T) -> Result<(), NtStatus> {
     let has_room = to.try_reserve(1);
     has_room.map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
     to.push(its);
@@ -158,8 +158,8 @@ pub(super) unsafe fn brings(
         first,
         stays: 1,
     };
-    those.find_the_rest(&mut left, looks)?;
-    those.join()?;
+    those.find_the_rest(&mut left, looks, None)?;
+    those.join(None)?;
     let its = those.publish()?;
     its.ok_or(NtStatus::STATUS_DLL_NOT_FOUND)
 }
@@ -177,6 +177,7 @@ impl Those {
         names: Vec<NamedLibrary>,
         left: &mut Left,
         looks: &Looks<'_>,
+        missing: Option<&Missing>,
     ) -> Result<Those, NtStatus> {
         let mut its = Those {
             all: Vec::new(),
@@ -184,22 +185,27 @@ impl Those {
             stays: u32::MAX,
         };
         for name in names {
-            if let Some(Needs::Comes(nth)) = finds(&name, &mut its.all, left, looks)? {
+            if let Some(Needs::Comes(nth)) = finds(&name, &mut its.all, left, looks, missing)? {
                 if !its.first.contains(&nth) {
                     puts(&mut its.first, nth)?
                 }
             }
         }
-        its.find_the_rest(left, looks)?;
+        its.find_the_rest(left, looks, missing)?;
         Ok(its)
     }
     /// The list grows meanwhile, and no longer than the limit for libraries lets it.
-    unsafe fn find_the_rest(&mut self, left: &mut Left, looks: &Looks<'_>) -> Result<(), NtStatus> {
+    unsafe fn find_the_rest(
+        &mut self,
+        left: &mut Left,
+        looks: &Looks<'_>,
+        missing: Option<&Missing>,
+    ) -> Result<(), NtStatus> {
         let all = &mut self.all;
         let mut nth = 0;
         while let Some(its) = all.get_mut(nth) {
             for name in core::mem::take(&mut its.names) {
-                let Some(its) = finds(&name, all, left, looks)? else {
+                let Some(its) = finds(&name, all, left, looks, missing)? else {
                     continue;
                 };
                 let whose = all.get_mut(nth);
@@ -216,23 +222,28 @@ impl Those {
         Which::Comes(&self.all)
     }
     /// Puts the functions that each one names into it, and gives every part its rights.
-    pub(super) fn join(&mut self) -> Result<(), NtStatus> {
-        joins(&mut self.all)
+    pub(super) fn join(&mut self, missing: Option<&Missing>) -> Result<(), NtStatus> {
+        joins(&mut self.all, missing)
     }
     /// From here on others find them.
     pub(super) unsafe fn publish(self) -> Result<Option<Its>, NtStatus> {
         publishes(self)
     }
 }
-/// The library that a file names. `None` if it's from the start, and never goes. One that isn't there yet comes too.
+/// The library that a file names. `None` if it's from the start, and never goes, or if nobody has it and the program may start without. One that isn't there yet comes too.
 unsafe fn finds(
     name: &NamedLibrary,
     all: &mut Vec<Coming>,
     left: &mut Left,
     looks: &Looks<'_>,
+    missing: Option<&Missing>,
 ) -> Result<Option<Needs>, NtStatus> {
     let none = NtStatus::STATUS_DLL_NOT_FOUND;
-    let name = WideName::of(&name.name).ok_or(none)?;
+    let said = &name.name;
+    if missing.is_some_and(|missing| missing.has_library(said)) {
+        return Ok(None);
+    }
+    let name = WideName::of(said).ok_or(none)?;
     let name = name.units();
     if first_with_name(name).is_some() {
         return Ok(None);
@@ -246,7 +257,16 @@ unsafe fn finds(
     {
         return Ok(Some(Needs::Comes(nth)));
     }
-    let its = with_file(name, looks, |file, path| Coming::reads(file, path, left))?;
+    let its = with_file(name, looks, |file, path| Coming::reads(file, path, left));
+    let its = match (its, missing) {
+        (Err(why), Some(missing)) if why == none => {
+            let taken = left.takes(Limit::Libraries, 1);
+            taken.map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+            missing.adds_library(said)?;
+            return Ok(None);
+        }
+        (its, _) => its?,
+    };
     puts(all, its)?;
     Ok(all.len().checked_sub(1).map(Needs::Comes))
 }
@@ -366,10 +386,12 @@ impl Said {
     }
 }
 /// Puts the functions that each one names into it, and gives every part its rights. They find each other, and whoever was there before.
-fn joins(all: &mut [Coming]) -> Result<(), NtStatus> {
+fn joins(all: &mut [Coming], missing: Option<&Missing>) -> Result<(), NtStatus> {
     for nth in 0..all.len() {
         let Some(its) = all.get(nth) else { break };
-        let plan = plan(&its.heads, its.lies.whole(), its.lies.at, Which::Comes(all))?;
+        let which = Which::Comes(all);
+        let finds = Finds { which, missing };
+        let plan = plan(&its.heads, its.lies.whole(), its.lies.at, finds)?;
         let plan = plan.lets_go();
         let Some(its) = all.get_mut(nth) else { break };
         let plan = plan.changes(its.lies.bytes()).map_err(bad)?;

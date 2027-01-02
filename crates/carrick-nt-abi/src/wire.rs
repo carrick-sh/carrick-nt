@@ -257,12 +257,13 @@ record! {
         /// With the data of the thread above it.
         pub longest_stack: u64,
     }
-    /// Ours: the functions that the program's files name and nobody has, if whoever started it has let it start all the same. All zeros if there is none.
+    /// Ours: the functions that the program's files name and nobody has, if whoever started it has let it start all the same.
     ///
     /// Each has a page of its own that nobody may touch, one behind the other. So whatever the program does with one of them, it gets no answer.
     #[derive(Default)]
     pub struct MissingFunctions {
-        /// The page of the first one.
+        /// The page of the first one. It's there without any too, for a program from another file. Whether that one may lack something isn't here: its maker could write something else. Our kernel tells
+        /// its first thread.
         pub pages: GuestVa,
         /// What the program says as it ends: a list of [`LastWords`], one for each page. Nobody can write to it.
         pub words: GuestVa,

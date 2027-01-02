@@ -1,7 +1,7 @@
 //! Files that go along with a program. It finds them on its drive `C:`, and can only read them. Beside them there can be one folder in memory, in which it makes its own.
 use crate::BadProgram;
 use carrick_arch::PAGE;
-use carrick_nt_payload::{DRIVE, IN_MEMORY, Kept, PROGRAM, Room};
+use carrick_nt_payload::{DRIVE, IN_MEMORY, Kept, MayLack, PROGRAM, Room};
 use carrick_nt_user::{LONGEST_PATH, Spot, WholePath, is_a_name, large_name, names_no_folder};
 use carrick_wire::{
     WallTime, bytes_of,
@@ -227,10 +227,21 @@ fn key(name: &str) -> Result<Vec<u16>, BadPath> {
 #[derive(Clone, Copy)]
 enum What<'a> {
     File(&'a [u8]),
+    /// What all programs of the image have, and what holds for each of them.
+    Programs(&'a [u8], MayLack),
     Folder(&'a Folder),
     InMemory(Room),
-    /// The program's file is there too, where no path of a program leads.
+    /// [`What::Programs`] is there too, where no path of a program leads.
     Root,
+}
+impl<'a> What<'a> {
+    /// Bare: what is in a file. `None` if it's none.
+    fn bytes(self) -> Option<&'a [u8]> {
+        match self {
+            What::File(bytes) | What::Programs(bytes, _) => Some(bytes),
+            What::Folder(_) | What::InMemory(_) | What::Root => None,
+        }
+    }
 }
 struct Node<'a> {
     what: What<'a>,
@@ -242,7 +253,7 @@ struct Node<'a> {
 ///
 /// Bare: what is in the program's file.
 pub(crate) fn pack(
-    program: &[u8],
+    (program, may_lack): (&[u8], MayLack),
     files: &Folder,
     into: &mut (impl Write + Seek),
 ) -> Result<u64, BadProgram> {
@@ -265,8 +276,11 @@ pub(crate) fn pack(
         here = nr.next();
         let first = next_name;
         let mut inside: Vec<(&str, What<'_>)> = match node.what {
-            What::File(_) | What::InMemory(_) => Vec::new(),
-            What::Root => vec![(DRIVE, What::Folder(files)), (PROGRAM, What::File(program))],
+            What::File(_) | What::Programs(..) | What::InMemory(_) => Vec::new(),
+            What::Root => vec![
+                (DRIVE, What::Folder(files)),
+                (PROGRAM, What::Programs(program, may_lack)),
+            ],
             What::Folder(its) => {
                 let all = its.all.values().map(|(name, what)| match what {
                     Entry::File(bytes) => (&**name, What::File(bytes)),
@@ -278,9 +292,7 @@ pub(crate) fn pack(
         };
         // Whoever looks for a name wants them in the order of their bytes.
         inside.sort_by_key(|(name, _)| *name);
-        let folders = inside
-            .iter()
-            .filter(|(_, what)| !matches!(what, What::File(_)));
+        let folders = inside.iter().filter(|(_, what)| what.bytes().is_none());
         let folders = u32::try_from(folders.count()).map_err(|_| too_large())?;
         for (name, what) in &inside {
             newest = newest.next().ok_or_else(too_large)?;
@@ -296,7 +308,7 @@ pub(crate) fn pack(
         }
         let many = u32::try_from(inside.len()).map_err(|_| too_large())?;
         let from = data;
-        if let What::File(bytes) = node.what {
+        if let Some(bytes) = node.what.bytes() {
             let end = from.checked_add(bytes.len() as u64);
             let end = end.and_then(|end| end.checked_next_multiple_of(PAGE as u64));
             data = end.ok_or_else(too_large)?
@@ -319,15 +331,20 @@ pub(crate) fn pack(
     into.write_all(bytes_of(&head))?;
     for (node, from, first, many, folders) in &nodes {
         let packed = match node.what {
-            What::File(bytes) => {
+            What::File(bytes) | What::Programs(bytes, _) => {
                 let at = head.data_at().saturating_add(*from);
-                PackedNode::file(facts(1), at, bytes.len() as u64)
+                let mut facts = facts(1);
+                if let What::Programs(_, may_lack) = node.what {
+                    let its = Kept::default();
+                    facts.owner = Kept { may_lack, ..its }.into()
+                }
+                PackedNode::file(facts, at, bytes.len() as u64)
             }
             What::Folder(_) | What::InMemory(_) | What::Root => {
                 let mut facts = facts(folders.saturating_add(2));
                 if let What::InMemory(room) = node.what {
-                    let (marks, room) = (0, Some(room));
-                    facts.owner = Kept { marks, room }.into()
+                    let (its, room) = (Kept::default(), Some(room));
+                    facts.owner = Kept { room, ..its }.into()
                 }
                 PackedNode::folder(facts, *first, *many, node.above, node.own)
             }
@@ -340,7 +357,7 @@ pub(crate) fn pack(
     }
     into.write_all(&text)?;
     for (node, from, ..) in &nodes {
-        if let What::File(bytes) = node.what {
+        if let Some(bytes) = node.what.bytes() {
             into.seek(SeekFrom::Start(head.data_at().saturating_add(*from)))?;
             into.write_all(bytes)?
         }

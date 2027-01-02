@@ -16,7 +16,7 @@ use crate::{
     process, taken, text,
 };
 use carrick_nt_abi::{
-    GoesAlong, GuestVa, NewProgram, NtHandle, NtStatus, OurParameters, Win32Error,
+    GoesAlong, GuestVa, MissingFunctions, NewProgram, NtHandle, NtStatus, OurParameters, Win32Error,
 };
 use carrick_nt_payload::{told_at, Image};
 use carrick_nt_user::{
@@ -518,7 +518,10 @@ fn of_another_file(ours: OurParameters) -> OurParameters {
         hears_count: 0,
         stack_len: 0,
         above_stacks: Default::default(),
-        missing: Default::default(),
+        missing: MissingFunctions {
+            pages: ours.missing.pages,
+            ..Default::default()
+        },
         left: Default::default(),
         ..ours
     }

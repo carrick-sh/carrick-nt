@@ -32,13 +32,15 @@ pub(crate) struct Ready {
 }
 /// # Safety
 /// Only the program's first thread comes here, once, and before anything else has a library's list or a file.
-pub(crate) unsafe fn reads_itself(file: NtHandle) -> Result<Ready, NtStatus> {
-    let its = reads(file);
+///
+/// Bare: `may_lack` is a count of functions, as our kernel says it.
+pub(crate) unsafe fn reads_itself(file: NtHandle, may_lack: u64) -> Result<Ready, NtStatus> {
+    let its = reads(file, may_lack);
     // Nobody needs it any more, and the program never learns of it.
     let _ = carrick_close(file);
     its
 }
-unsafe fn reads(file: NtHandle) -> Result<Ready, NtStatus> {
+unsafe fn reads(file: NtHandle, may_lack: u64) -> Result<Ready, NtStatus> {
     let file_len = len_of(file)?;
     let mut left = Left::ALL;
     let (heads, mut lies) = lies_there(file, file_len, &left)?;
@@ -46,8 +48,13 @@ unsafe fn reads(file: NtHandle) -> Result<Ready, NtStatus> {
     // Each of the others writes down for itself what it takes.
     let ours = our_parameters().cast_mut();
     (*ours).left = left.words();
-    let mut those = Those::of_the_program(names, &mut left, &looks())?;
-    let plan = plan(&heads, lies.whole(), lies.at, those.which())?.lets_go();
+    let missing = Missing::of_the_program(may_lack);
+    let mut those = Those::of_the_program(names, &mut left, &looks(), missing.as_ref())?;
+    let finds = Finds {
+        which: those.which(),
+        missing: missing.as_ref(),
+    };
+    let plan = plan(&heads, lies.whole(), lies.at, finds)?.lets_go();
     let plan = plan.changes(lies.bytes()).map_err(bad)?;
     let data = own_data(&plan, &mut lies)?;
     protects(&plan)?;
@@ -57,7 +64,10 @@ unsafe fn reads(file: NtHandle) -> Result<Ready, NtStatus> {
     (*ours).stack_len = stack_len;
     (*ours).above_stacks = above_stacks;
     // The first number for data of their own is behind the program's, and that is known by now.
-    those.join()?;
+    those.join(missing.as_ref())?;
+    if let Some(missing) = missing {
+        lacks(ours, missing)?
+    }
     knows(ours, image(&heads, &lies), data)?;
     those.publish()?;
     lies.stays();
@@ -66,6 +76,17 @@ unsafe fn reads(file: NtHandle) -> Result<Ready, NtStatus> {
         stack_len,
         above_stacks,
     )
+}
+/// What nobody has is known now, and nothing of the program's has run.
+#[inline(never)]
+unsafe fn lacks(ours: *mut OurParameters, missing: Missing) -> Result<(), NtStatus> {
+    // One that isn't there counts as a library too, and nobody else writes that down.
+    let mut left = Left::of((*ours).left);
+    let taken = left.takes(Limit::Libraries, missing.libraries());
+    taken.map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    (*ours).left = left.words();
+    (*ours).missing = missing.says()?;
+    Ok(())
 }
 /// Its own folder, the one in which it begins, and its `PATH`. Never the folder of whoever has started it.
 unsafe fn looks() -> Looks<'static> {

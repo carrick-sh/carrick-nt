@@ -50,10 +50,18 @@ record! {
         marks: u32,
         files: u32,
         bytes: u64,
+        may_lack: u32,
         /// Always 0, so that it can mean something one day.
-        nothing: u64,
+        nothing: u32,
     }
 }
+/// So many functions may the files of a program name that nobody has. Without any it doesn't start if one is missing.
+///
+/// **Whoever makes the image says it, and it holds for each program that comes from there,** whoever starts it. A program can't say it for another one.
+///
+/// Bare: a count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MayLack(pub u32);
 /// How much there can be in the folder in memory. Whoever starts a program says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Room {
@@ -64,7 +72,7 @@ pub struct Room {
     /// Bare: a count of bytes.
     pub bytes: u64,
 }
-/// What we keep at a file or a folder, beside all that the core knows of it. A file of an image has nothing.
+/// What we keep at a file or a folder, beside all that the core knows of it. A file of a drive in an image has nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Kept {
     /// Its marks. 0 for something in an image, where nobody says any.
@@ -73,6 +81,8 @@ pub struct Kept {
     pub marks: u32,
     /// How much there can be in the folder that comes in the place of this one. `None` if none comes.
     pub room: Option<Room>,
+    /// At [`PROGRAM`], and nowhere else.
+    pub may_lack: MayLack,
 }
 impl Kept {
     /// Somebody else may have written them, and any bytes mean something here.
@@ -81,10 +91,15 @@ impl Kept {
             marks,
             files,
             bytes,
-            ..
+            may_lack,
+            nothing: _,
         } = bytes.read();
         let room = NonZeroU32::new(files).map(|files| Room { files, bytes });
-        Kept { marks, room }
+        Kept {
+            marks,
+            room,
+            may_lack: MayLack(may_lack),
+        }
     }
 }
 impl From<Kept> for OwnerBytes {
@@ -93,6 +108,7 @@ impl From<Kept> for OwnerBytes {
             marks: its.marks,
             files: its.room.map_or(0, |room| room.files.get()),
             bytes: its.room.map_or(0, |room| room.bytes),
+            may_lack: its.may_lack.0,
             nothing: 0,
         })
     }

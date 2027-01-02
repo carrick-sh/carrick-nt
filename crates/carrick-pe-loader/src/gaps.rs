@@ -9,12 +9,15 @@ use crate::{
 use alloc::{
     collections::{BTreeMap, BTreeSet},
     format,
-    string::{String, ToString},
+    string::String,
     vec::Vec,
 };
 use carrick_nt_user::socket_function;
 use carrick_wire::wrong;
-use core::{cell::RefCell, fmt};
+use core::{
+    cell::RefCell,
+    fmt::{self, Write},
+};
 
 /// Each of them has one.
 const PAGE: u64 = 4096;
@@ -44,31 +47,50 @@ pub struct MissingFunction {
 impl fmt::Display for MissingFunction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let MissingFunction { library, function } = self;
-        write!(f, "{}: {}", shown(library), shown(function))
+        let (library, function) = (shown(library), shown(function));
+        let mut all = library.chain(": ".chars()).chain(function);
+        all.try_for_each(|its| f.write_char(its))
     }
 }
 /// Without anything that a terminal would do something about.
 ///
 /// Bare: a name in somebody's file.
-fn shown(name: &str) -> String {
-    if wrong!(ANameTalksToTheTerminal) {
-        return name.into();
-    }
-    name.escape_default().to_string()
+fn shown(name: &str) -> impl Iterator<Item = char> + Clone + '_ {
+    let as_it_is = wrong!(ANameTalksToTheTerminal);
+    name.chars().flat_map(move |its| {
+        let raw = as_it_is.then_some(its);
+        let escaped = (!as_it_is).then(|| its.escape_default());
+        raw.into_iter().chain(escaped.into_iter().flatten())
+    })
 }
-/// The same with an end, for what the program says itself.
+/// The same with an end, for what the program says itself. Nobody needs memory for that.
 ///
 /// Bare: a name in somebody's file.
-pub fn cut(name: &str) -> String {
+pub fn letters(name: &str) -> impl Iterator<Item = char> + Clone + '_ {
     /// Bare: a count of letters.
     const MOST: usize = 200;
-    let its = shown(name);
-    match its.char_indices().nth(MOST) {
-        Some(_) if !wrong!(ALongNameIsSaidWhole) => {
-            its.chars().take(MOST).collect::<String>() + "..."
-        }
-        _ => its,
+    let is_long = shown(name).nth(MOST).is_some() && !wrong!(ALongNameIsSaidWhole);
+    let most = if is_long { MOST } else { usize::MAX };
+    let end = if is_long { "..." } else { "" };
+    shown(name).take(most).chain(end.chars())
+}
+/// What the program says as it ends because of this function. The name of its library is before that.
+///
+/// Bare: a name in somebody's file.
+pub fn last_words(function: &str) -> impl Iterator<Item = char> + Clone + '_ {
+    let rest = " was called, and nobody has it here. The program ends.\r\n";
+    ": ".chars().chain(letters(function)).chain(rest.chars())
+}
+/// Whether two files mean the same library.
+///
+/// Bare: names of libraries.
+pub fn same_library(one: &str, other: &str) -> bool {
+    if wrong!(AnotherSpellingIsAnotherLibrary) {
+        return one == other;
     }
+    let (one, other) = (file_name(one), file_name(other));
+    let one = is_ours(&one).unwrap_or(&one);
+    one.eq_ignore_ascii_case(is_ours(&other).unwrap_or(&other))
 }
 /// Every way to write the name of one library becomes this one.
 ///
@@ -110,6 +132,16 @@ impl Gaps {
     }
     pub(crate) fn may_start_without(&self) -> bool {
         self.if_missing == IfMissing::EndsWhenCalled
+    }
+    /// So many functions may be missing in one program. That's each one that its files may name, or none.
+    ///
+    /// Bare: a count.
+    pub fn most(&self) -> usize {
+        if self.may_start_without() {
+            Limit::Imports.most()
+        } else {
+            0
+        }
     }
     pub(crate) fn adds_library(&mut self, name: &str) {
         self.libraries.insert(name.to_ascii_lowercase());

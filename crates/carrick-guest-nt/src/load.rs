@@ -12,7 +12,7 @@ use carrick_files::{Asker, FileEnd, Name, Node, ReadEnd};
 use carrick_kernel::{ClockMemory, Cx};
 use carrick_mem::{AccessError, Bytes, Sys, Transfer};
 use carrick_nt_abi::{NtHandle, PageKind, Protection};
-use carrick_nt_payload::{FileLen, Image, PROGRAM, Part, Read, Reading, Region, Stretch};
+use carrick_nt_payload::{FileLen, Image, MayLack, PROGRAM, Part, Read, Reading, Region, Stretch};
 use carrick_sync::Until;
 use carrick_wire::{StartError, check, index, wrong};
 
@@ -48,7 +48,7 @@ where
 {
     let (payload, root) = what;
     let image = list_of(cx, payload)?;
-    let file = file(cx, root.ok_or(REFUSED)?, &image)?;
+    let (file, may_lack) = file(cx, root.ok_or(REFUSED)?, &image)?;
     if !wrong!(NobodySeesTheClock) {
         clock::load(cx, regions, clock)?
     }
@@ -57,7 +57,7 @@ where
     }
     let start = image.start();
     cx.extra(|extra| <S::A as Arch>::Regs::begins_with(extra, start.thread));
-    *cx.regs() = NtRegs::begins(start, number, its_file);
+    *cx.regs() = NtRegs::begins(start, number, its_file, may_lack);
     Ok(())
 }
 /// So many parts are looked at, and then others get a turn.
@@ -78,28 +78,33 @@ pub(crate) fn list_of<'a, S: Sys>(
         }
     }
 }
-/// The one that has the bytes that all launches share. Whether it's long enough is known before any page is there.
+/// The one that has the bytes that all launches share, and what stands there for each program. Whether it's long enough is known before any page is there.
 fn file<S: Sys>(
     cx: &mut Cx<'_, S>,
     root: &Node<S>,
     needs: &Image<'_>,
-) -> Result<Node<S>, StartError> {
+) -> Result<(Node<S>, MayLack), StartError> {
     let name = Name::new(PROGRAM.as_bytes()).map_err(|_| REFUSED)?;
     let by = Asker::nobody(&cx.me);
     let there = root.lookup(&mut cx.at, &by, name, Until::default());
     let file = there.map_err(refused)?.ok_or(StartError::NotFound)?;
-    let len = len_of(cx, &file)?;
+    let (len, may_lack) = facts_of(cx, &file)?;
     if wrong!(ACutIsFoundLate) {
-        return Ok(file);
+        return Ok((file, may_lack));
     }
     let all_there = needs.is_in(len) || wrong!(ACutProgramStarts);
-    all_there.then_some(file).ok_or(REFUSED)
+    all_there.then_some((file, may_lack)).ok_or(REFUSED)
 }
 /// A function of its own, because all that is known of a file is on the stack meanwhile.
 #[inline(never)]
-fn len_of<S: Sys>(cx: &mut Cx<'_, S>, file: &Node<S>) -> Result<FileLen, StartError> {
+fn facts_of<S: Sys>(cx: &mut Cx<'_, S>, file: &Node<S>) -> Result<(FileLen, MayLack), StartError> {
     let its = file.attr(&mut cx.at, &Asker::nobody(&cx.me), Until::default());
-    Ok(FileLen(its.map_err(refused)?.size))
+    let its = its.map_err(refused)?;
+    let mut may_lack = carrick_nt_payload::Kept::of(&its.owner).may_lack;
+    if wrong!(EachProgramMayLackSome) {
+        may_lack = MayLack(1)
+    }
+    Ok((FileLen(its.size), may_lack))
 }
 /// The program's own memory isn't as the list says.
 fn not_there(why: AccessError) -> StartError {

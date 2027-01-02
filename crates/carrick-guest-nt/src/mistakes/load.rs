@@ -14,6 +14,8 @@ carrick_wire::mistakes! {
     ItsOwnBytesAreNoStep => ["carrick-guest-nt load::tests::a_launchs_own_bytes_are_steps_too" says "all of it came, and nobody wants it"];
     /// The file ends before the program does. The rest is zeros, and it starts.
     ACutProgramStarts => ["carrick-nt a_program_without_all_of_its_bytes" says "a program that isn't all there"];
+    /// Whoever made the image wants each program to have all that it names, and the kernel tells a program that it may lack one function.
+    EachProgramMayLackSome => ["carrick-nt a_started_program_lacks_nothing_by_itself" says "StopsTheStart: who may start without it"];
     /// That a file is too short is only noticed once its last bytes are missing, and by then most of the program has its pages.
     ACutIsFoundLate => ["carrick-guest-nt load::tests::a_cut_file_is_refused_first" says "nobody has looked how long the file is"];
     /// The machine stops at a file that can't be read, with all of its programs.

@@ -85,6 +85,8 @@ type Address = core::sync::atomic::AtomicU64;
 /// **If there is a file, the program isn't there yet.** This thread reads it then, as it would read a library, and nobody else has looked at more than its heads. Whoever has started the program is back from
 /// its call by now, so what is wrong becomes the program's end.
 ///
+/// So many functions may be missing then, and only our kernel says that: no program can say it for another one.
+///
 /// **If the entry point returns, only this thread ends.** The process goes on for as long as it has others. [`carrick_exit_thread`] says how it
 /// ends then.
 ///
@@ -95,6 +97,7 @@ unsafe extern "system" fn carrick_process_start(
     entry: unsafe extern "system" fn() -> u32,
     number: u64,
     file: NtHandle,
+    may_lack: u64,
 ) -> ! {
     // SAFETY: the block is there, and nobody else knows it yet.
     unsafe {
@@ -110,7 +113,7 @@ unsafe extern "system" fn carrick_process_start(
             }
         }
         if !file.is_null() {
-            match libraries::reads_itself(file) {
+            match libraries::reads_itself(file, may_lack) {
                 Ok(its) => libraries::goes_on(its),
                 Err(why) => carrick_ends_now(why.as_u32()),
             }
