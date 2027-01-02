@@ -15,12 +15,12 @@ use carrick_nt_abi::{
     MachineName, MissingFunctions, NtHandle, Numbers, OurParameters, Peb, Rva, StartsLike,
     StartupInfo, Teb, ThreadSlots, UnicodeString,
 };
-use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch, told_at};
+use carrick_nt_payload::{Image, Lie, MayLack, Part, Region, Start, Stretch, told_at};
 use carrick_nt_user::{AboveStack, Block, Line, REGION as HEAP_LEN, Told, large_name};
 use carrick_pe_loader::{
     ExportProvider, ImportError, ImportSymbolRef, Left, MappingError, MappingPlan, PageProtection,
     PeError, PeHeaders, PeLoader, VirtualAddress, Wanted,
-    gaps::{Gaps, IfMissing, Libraries, MissingFunction, OrMissing, cut},
+    gaps::{Gaps, IfMissing, Libraries, MissingFunction, OrMissing, last_words, letters},
     needs::{Installed, Needs},
 };
 use carrick_wire::{bytes_of, wrong};
@@ -88,6 +88,8 @@ pub struct Program {
     missing: Vec<MissingFunction>,
 }
 impl Program {
+    /// Its file isn't on its drive, so it can't start itself once more.
+    ///
     /// Bare: somebody's program, all of its file, and nobody has looked at it yet.
     pub fn new(file: &[u8]) -> Result<Program, BadProgram> {
         Program::with_files(file, &Folder::default())
@@ -127,7 +129,7 @@ impl Program {
         };
         Program::from_files_if_missing(path, files, if_missing)
     }
-    /// The same, and you say what happens if its files name functions or libraries that nobody has.
+    /// The same, and you say what happens if its files name functions or libraries that nobody has. That holds for each program that it starts too, and no program can say it for another one.
     ///
     /// A number of a function in one of **our** libraries stops the start in any case. Ours have other numbers than Windows' own, so nobody would know which function it is.
     pub fn from_files_if_missing(
@@ -152,10 +154,15 @@ impl Program {
         path: Option<String>,
         gaps: Gaps,
     ) -> Result<Program, BadProgram> {
+        // Each program that this one starts may lack as much as this one, and nobody else can say that.
+        let mut may_lack = MayLack(u32::try_from(gaps.most()).map_err(|_| BadProgram::Place)?);
+        if wrong!(OnlyTheFirstMayLackSomething) {
+            may_lack = MayLack::default()
+        }
         let (layout, bytes, missing) = laid_out(file, more, gaps)?;
         // Whether there's a place for all of it doesn't depend on what it's told.
         layout.list(&Parameters::default(), &[])?;
-        let file = Shared::of(&bytes, files)?;
+        let file = Shared::of(&bytes, may_lack, files)?;
         Ok(Program {
             layout,
             file,
@@ -537,12 +544,13 @@ fn with_its_list(
 /// The list for a program from another file, made of what this one has: our libraries, as they lie in `parts`, and the heap. Its own are the two blocks, a short stack to read the file on, and the list of images. It gives back `parts` with
 /// that list as one of them, so each program has it.
 ///
-/// `ours` are our libraries, and `start` is how this program's first thread begins.
+/// `ours` are our libraries, and `start` is how this program's first thread begins. So many functions may be missing in the other one.
 fn with_a_base(
     start: Start,
     mut parts: Parts,
     ours: Vec<(LoadedImage, String)>,
     is_ours: impl Fn(u64) -> bool,
+    most_missing: usize,
 ) -> Result<(BaseList, Parts), BadProgram> {
     let mut images = vec![(LoadedImage::default(), String::new())];
     images.extend(ours);
@@ -561,6 +569,9 @@ fn with_a_base(
     }];
     own.extend(blocks((READS_AT, end)));
     own.push(list);
+    if most_missing != 0 {
+        own.push(pages_of(most_missing))
+    }
     own.sort_by_key(|piece| piece.at);
     let own = parts_of(&own, Lie::InTheFile)?;
     // Behind the bytes of all others.
@@ -644,12 +655,9 @@ fn list_of(
     for MissingFunction { library, function } in missing {
         let library = match libraries.entry(library) {
             Entry::Occupied(its) => *its.get(),
-            Entry::Vacant(its) => *its.insert(says(cut(library))?),
+            Entry::Vacant(its) => *its.insert(says(letters(library).collect())?),
         };
-        let function = cut(function);
-        let rest =
-            format!(": {function} was called, and nobody has it here. The program ends.\r\n");
-        let rest = says(rest)?;
+        let rest = says(last_words(function).collect())?;
         bytes.extend_from_slice(bytes_of(&LastWords { library, rest }))
     }
     bytes.extend(texts);
@@ -801,17 +809,18 @@ fn laid_out(
         (loaded(file, Wanted::Program, numbers, &own)?, String::new()),
     );
     let images_count = images.len() as u64;
+    let most_missing = gaps.most();
     let missing = gaps.functions();
     let (list, hears_at, words_at) = list_of(images, &hearing.all, &missing)?;
     all.push(list);
-    let mut its_missing = MissingFunctions::default();
+    let mut its_missing = MissingFunctions {
+        pages: GuestVa::new(MISSING_AT),
+        ..MissingFunctions::default()
+    };
     if !missing.is_empty() {
-        its_missing = MissingFunctions {
-            pages: GuestVa::new(MISSING_AT),
-            words: words_at,
-            count: missing.len() as u64,
-        };
-        all.push(pages_of(&missing))
+        its_missing.words = words_at;
+        its_missing.count = missing.len() as u64;
+        all.push(pages_of(missing.len()))
     }
     let of_ntdll = |function| {
         let its = (&libraries).resolve("ntdll.dll", ImportSymbolRef::Named(function));
@@ -866,7 +875,13 @@ fn laid_out(
     };
     all.sort_by_key(|piece| piece.at);
     let parts = parts_of(&all, Lie::InTheFile)?;
-    let (base, parts) = with_a_base(start, parts, our_images, |at| shared.contains(&at))?;
+    let (base, parts) = with_a_base(
+        start,
+        parts,
+        our_images,
+        |at| shared.contains(&at),
+        most_missing,
+    )?;
     let (list, Parts { bytes, .. }) = with_its_list(start, parts, LIST_AT)?;
     let ours = OurParameters {
         standard_input: NtHandle::FIRST_INPUT,
@@ -895,10 +910,12 @@ fn laid_out(
     Ok((Layout { list, ours }, bytes, missing))
 }
 /// Each has a page that nobody may touch. So the program gets no answer, whatever it does there, and no code of ours has to run for that.
-fn pages_of(missing: &[MissingFunction]) -> Piece {
+///
+/// Bare: a count of functions.
+fn pages_of(count: usize) -> Piece {
     let nobody = Piece {
         at: MISSING_AT,
-        pages: Pages(missing.len()),
+        pages: Pages(count),
         rights: None,
         begins: Some(Region::Nobody),
         bytes: Vec::new(),
@@ -911,7 +928,7 @@ fn pages_of(missing: &[MissingFunction]) -> Piece {
     page.resize(PAGE, 0);
     Piece {
         rights: rights(PageProtection::ReadExecute),
-        bytes: page.repeat(missing.len()),
+        bytes: page.repeat(count),
         ..nobody
     }
 }

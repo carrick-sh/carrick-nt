@@ -16,12 +16,12 @@ use crate::{
     process, taken, text,
 };
 use carrick_nt_abi::{
-    GoesAlong, GuestVa, NewProgram, NtHandle, NtStatus, OurParameters, Win32Error,
+    GoesAlong, GuestVa, MissingFunctions, NewProgram, NtHandle, NtStatus, OurParameters, Win32Error,
 };
 use carrick_nt_payload::{told_at, Image};
 use carrick_nt_user::{
-    environment_len, is_same_name, Attribute, AttributesHead, Block, HandlesAt, Inherits,
-    LiesThere, Line, Look, LooksIn, ProgramLine, Standard, StartFlags, StartupInfo, Told,
+    environment_len, Attribute, AttributesHead, Block, HandlesAt, Inherits, LiesThere, Line, Look,
+    LooksIn, ProgramLine, Standard, StartFlags, StartupInfo, Told,
 };
 
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -129,7 +129,7 @@ pub unsafe extern "system" fn UpdateProcThreadAttribute(
 #[no_mangle]
 pub extern "system" fn DeleteProcThreadAttributeList(_list: GuestVa) {}
 
-/// Starts a file as a program of its own: the one with this name, or the one that the line means. It comes back before anybody has looked for the new program's libraries, unless it's the caller's own file.
+/// Starts a file as a program of its own: the one with this name, or the one that the line means. It comes back before anybody has looked for the new program's libraries.
 ///
 /// Citations:
 /// - Microsoft Learn: CreateProcessW function
@@ -258,13 +258,12 @@ unsafe fn tells_handles(
     };
     Ok((standard, along))
 }
-/// The whole path under which the new program will know itself, and the file. No file is the caller's own, in whatever letters the caller has said it: the caller has all of that in a list, unless it was started in
-/// the same way from another one.
+/// The whole path under which the new program will know itself, and the file. The caller's own file is as good as any other.
 #[inline(never)]
 unsafe fn finds_file<'r>(
     name: &[u16],
     to: &'r mut [u16; PATH_ROOM],
-) -> Result<(&'r [u16], Option<Another>), Win32Error> {
+) -> Result<(&'r [u16], Opened), Win32Error> {
     let (len, file) = with_whole(name, |path| {
         let len = path.count();
         if len >= PATH_ROOM {
@@ -272,18 +271,12 @@ unsafe fn finds_file<'r>(
             return Err(Win32Error::BAD_EXE_FORMAT);
         }
         writes(path, len, to.as_mut_ptr());
-        let own = text((*process()).image_path_name.buffer.as_u64() as *const u16);
-        let its = path.units_backwards();
-        let has_a_list = !(*process()).ours.list.is_null();
-        if has_a_list && is_same_name(its, own.iter().rev().copied()) {
-            return Ok((len, None));
-        }
         if is_a_folder(path)? {
             return Err(Win32Error::ACCESS_DENIED);
         }
-        let file = Another(opens_program(path)?);
+        let file = Opened(opens_program(path)?);
         match carrick_look_at_program(file.0) {
-            Win32Error::NONE => Ok((len, Some(file))),
+            Win32Error::NONE => Ok((len, file)),
             why => Err(why),
         }
     })?;
@@ -349,9 +342,9 @@ unsafe fn place(look: Look<'_>, to: &mut [u16; PATH_ROOM]) -> Option<usize> {
     }
     Some(len)
 }
-/// Another file than the caller's own, open to read.
-struct Another(NtHandle);
-impl Drop for Another {
+/// The new program's file, open to read.
+struct Opened(NtHandle);
+impl Drop for Opened {
     fn drop(&mut self) {
         // SAFETY: nobody else knows this handle. The new program has one of its own.
         let _ = unsafe { carrick_close(self.0) };
@@ -446,13 +439,13 @@ impl Drop for Room {
         unsafe { carrick_free(self.at, 0, GOES) };
     }
 }
-/// Puts the list of the caller's parts together with the one part that only the new program has, and gives both to the kernel.
+/// Puts the list of what every program begins with together with the one part that only the new program has, and gives both to the kernel.
 #[inline(never)]
 unsafe fn starts<'a>(
     told: impl FnOnce(OurParameters) -> Told<'a>,
     standard: Standard,
     (along, flags): (GoesAlong, StartFlags),
-    file: Option<Another>,
+    file: Opened,
 ) -> Result<Started, Win32Error> {
     const NO_ROOM: Win32Error = Win32Error::NOT_ENOUGH_MEMORY;
     let own = process();
@@ -460,11 +453,8 @@ unsafe fn starts<'a>(
     ours.standard_input = standard.input;
     ours.standard_output = standard.output;
     ours.standard_error = standard.error;
-    let (mut list, mut len) = (ours.list, ours.list_len);
-    if file.is_some() {
-        (list, len) = (ours.base.list, ours.base.list_len);
-        ours = of_another_file(ours)
-    }
+    let (list, len) = (ours.base.list, ours.base.list_len);
+    let ours = without_a_file(ours);
     #[expect(
         clippy::disallowed_methods,
         reason = "our loader has written where the list is"
@@ -487,7 +477,7 @@ unsafe fn starts<'a>(
         payload: payload.at,
         len: all as u64,
         along,
-        file: file.as_ref().map_or(NtHandle::NULL, |its| its.0),
+        file: file.0,
     };
     let mut handles = [NtHandle::NULL; 2];
     done(carrick_start_program(
@@ -506,8 +496,8 @@ unsafe fn starts<'a>(
         thread_id: threads[1],
     })
 }
-/// What the caller's file says holds for no other one. The new program's `ntdll` writes down what its own file says.
-fn of_another_file(ours: OurParameters) -> OurParameters {
+/// What the caller's file says holds only for the caller. The new program's `ntdll` writes down what its own file says.
+fn without_a_file(ours: OurParameters) -> OurParameters {
     let base = ours.base;
     OurParameters {
         list: GuestVa::NULL,
@@ -518,7 +508,10 @@ fn of_another_file(ours: OurParameters) -> OurParameters {
         hears_count: 0,
         stack_len: 0,
         above_stacks: Default::default(),
-        missing: Default::default(),
+        missing: MissingFunctions {
+            pages: ours.missing.pages,
+            ..Default::default()
+        },
         left: Default::default(),
         ..ours
     }

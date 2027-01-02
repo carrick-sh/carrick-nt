@@ -36,7 +36,7 @@ impl Shared for Loads {
     ) -> Result<(), StartError> {
         let root = Node::root_of(image.expect("an image")).expect("a root");
         let image = Image::read(what).expect("a list");
-        let file = file(cx, &root, &image)?;
+        let (file, _) = file(cx, &root, &image)?;
         let part = image.parts().next().expect("a part");
         let regions = Kept::new(plenty(&mut cx.at)?);
         memory::put(cx, &regions, (part.pages, WRITE), Some(Kind::Own)).expect("there is room");

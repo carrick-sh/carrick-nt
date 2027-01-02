@@ -249,7 +249,7 @@ fn in_part_on(
     cpus: u32,
     what: &'static Kept,
     (name, how): (&'static str, How),
-    (variables, files): (&'static [(&str, &str)], Folder),
+    (variables, mut files): (&'static [(&str, &str)], Folder),
     counts: Counts,
     exceptions: Exceptions,
 ) {
@@ -264,6 +264,9 @@ fn in_part_on(
             }
         }
         let machine = machine(cpus);
+        // Some start themselves once more.
+        let itself = files.file(&format!("app/{}", what.file), what.read());
+        itself.expect("nobody else is called so");
         let program = Program::with_files(&what.read(), &files).expect("it can start");
         let told = Parameters {
             path: format!(r"C:\app\{}", what.file),

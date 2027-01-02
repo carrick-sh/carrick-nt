@@ -10,6 +10,8 @@ carrick_wire::mistakes! {
     DataMayRun => ["carrick-nt layout::tests::only_code_may_run" says "may run, and has no code"];
     /// Nobody has asked for it, and a program starts without a function that it needs.
     TheSwitchIsOnByItself => ["carrick-nt libraries::tests::a_program_can_start_without_some_functions" says "nobody has asked for that"];
+    /// Whoever starts the first program lets it start without some functions. It starts another one, and that one doesn't start.
+    OnlyTheFirstMayLackSomething => ["carrick-nt a_missing_function_ends_the_program" says "it got an answer"];
     /// A program calls a function that nobody has, and gets a 0.
     AMissingFunctionAnswers0 => ["carrick-nt a_missing_function_ends_the_program" says "it got an answer"];
     /// The room for a thread's own data comes off its stack.
