@@ -25,6 +25,7 @@ use carrick_nt_user::changes::{
     Came, Event, FilePlace, Keeps, Mapped, SaidPlace, Waits, What, Writes, cuts, may_flush,
     new_length, touches, written,
 };
+use carrick_nt_user::file_locks::{Part, Uses, Whose};
 use carrick_sync::{Mutex, SizeL};
 
 /// So many bytes are copied before others get a turn.
@@ -99,8 +100,8 @@ impl<S: Sys> File<S> {
         &self,
         cx: &mut Cx<'_, S>,
         mine: &Stops<S>,
-        from: Option<u64>,
-        len: usize,
+        whose: Option<Whose>,
+        (from, len): (Option<u64>, usize),
     ) -> Result<(u64, usize), Early>
     where
         <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
@@ -108,6 +109,7 @@ impl<S: Sys> File<S> {
         let some = |all: u64, from: u64| len.min(index(all.saturating_sub(from)));
         if !self.waits {
             let from = from.ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
+            self.may(&mut cx.at, Part::moved(from, len), (whose, Uses::Reads))?;
             return Ok((from, some(about(cx, mine, &self.node)?.size, from)));
         }
         #[cfg(carrick_planted)]
@@ -121,6 +123,7 @@ impl<S: Sys> File<S> {
         }
         self.next.in_turn(cx, mine, |place, turn| {
             let from = from.unwrap_or(place.next);
+            self.may(turn.at, Part::moved(from, len), (whose, Uses::Reads))?;
             let all = turn.len(&self.node)?;
             #[cfg(carrick_planted)]
             let all = if wrong!(AFileStaysAsLongAsItWas) {
@@ -165,7 +168,8 @@ where
     if len > 0 && !wrong!(AWrongBufferTakesBytes) {
         has_room(cx, what.buffer, len)?
     }
-    let (from, some) = file.takes(cx, me.stops(), from, len)?;
+    let whose = file.whose(&mut cx.at, me);
+    let (from, some) = file.takes(cx, me.stops(), whose, (from, len))?;
     let (rest, _) = room.split_at(some).ok_or(nowhere)?;
     let some = copy(cx, me.stops(), &file.node, from, rest)?;
     if some == 0 && len > 0 {
@@ -320,6 +324,8 @@ impl<S: Sys> Gives<S> for Theirs<'_, S> {
 pub(super) struct OneWrite<'a, S: Sys> {
     pub(super) file: &'a File<S>,
     pub(super) what: Writes,
+    /// For whom the locks of the file are asked. `None` once the last handle has gone.
+    pub(super) whose: Option<Whose>,
     pub(super) from: UserRange,
     /// Asked while it has the file's turn. So the last write has the last time.
     pub(super) times: &'a SaysTimes<'a>,
@@ -336,6 +342,24 @@ struct IsIn {
     goes_on: Result<(), Early>,
 }
 impl<S: Sys> OneWrite<'_, S> {
+    /// Whether nobody has locked the place. This is asked once, as the write begins: a lock that comes later waits for no write, and finds some of the bytes there (`docs/windows.md`).
+    #[inline(never)]
+    fn may_go_in<H: carrick_sync::MayWaitForever>(
+        &self,
+        at: &mut At<'_, H>,
+        me: &Current<'_, S>,
+        (to, until): (WriteAt, Until),
+    ) -> Result<(), Early> {
+        let from = match to {
+            WriteAt::Place(from) => from,
+            WriteAt::End => {
+                let its = self.file.node.attr(at, &us(me), until);
+                its.map_err(no_file)?.size
+            }
+        };
+        let part = Part::moved(from, self.from.len());
+        Ok(self.file.may(at, part, (self.whose, Uses::Writes))?)
+    }
     /// `place` is the handle's. A kill ends it between two pages, and nothing else does, so it's never done by halves because somebody suspends the thread.
     ///
     /// Bare: a place in the file.
@@ -359,6 +383,7 @@ impl<S: Sys> OneWrite<'_, S> {
             Writes::At(FilePlace(place)) => WriteAt::Place(place),
             Writes::AtTheEnd => WriteAt::End,
         };
+        self.may_go_in(at, me, (at_place, until))?;
         let to = WriteTo {
             at: at_place,
             most: u64::MAX,
@@ -469,6 +494,7 @@ where
     let its = OneWrite {
         file,
         what: does,
+        whose: file.whose(&mut cx.at, me),
         from,
         times: &|| are(times, kernel.now().wall),
     };

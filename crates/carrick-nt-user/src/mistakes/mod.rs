@@ -8,6 +8,7 @@ mod dispatch;
 mod environment;
 mod exact;
 mod file_asked;
+mod file_locks;
 mod heap;
 mod host_names;
 mod keys;
@@ -58,6 +59,7 @@ carrick_wire::mistakes_of!(
     environment,
     exact,
     file_asked,
+    file_locks,
     heap,
     host_names,
     keys,

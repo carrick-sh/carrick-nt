@@ -89,6 +89,13 @@ impl TheName {
 /// One open, however many handles it has. Nobody gets the same one again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct OpenNr(u64);
+#[cfg(test)]
+impl OpenNr {
+    /// Bare: a number for a test that has no table.
+    pub(crate) fn nth(nr: u64) -> OpenNr {
+        OpenNr(nr)
+    }
+}
 
 /// A name that somebody has open.
 ///

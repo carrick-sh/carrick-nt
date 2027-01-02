@@ -270,6 +270,10 @@ pub enum NtServiceId {
     ShutsSocket = 112,
     /// Reads what happens to the names in a folder (`NtNotifyChangeDirectoryFile`).
     NtNotifyChangeDirectoryFile = 113,
+    /// Locks a part of a file (`NtLockFile`).
+    NtLockFile = 114,
+    /// Unlocks one (`NtUnlockFile`).
+    NtUnlockFile = 115,
 }
 
 impl NtServiceId {
@@ -390,6 +394,8 @@ impl NtServiceId {
             111 => Some(Self::SendsToSocket),
             112 => Some(Self::ShutsSocket),
             113 => Some(Self::NtNotifyChangeDirectoryFile),
+            114 => Some(Self::NtLockFile),
+            115 => Some(Self::NtUnlockFile),
             _ => None,
         }
     }
@@ -517,6 +523,8 @@ impl fmt::Debug for NtServiceId {
             Self::SendsToSocket => write!(f, "SendsToSocket (111)"),
             Self::ShutsSocket => write!(f, "ShutsSocket (112)"),
             Self::NtNotifyChangeDirectoryFile => write!(f, "NtNotifyChangeDirectoryFile (113)"),
+            Self::NtLockFile => write!(f, "NtLockFile (114)"),
+            Self::NtUnlockFile => write!(f, "NtUnlockFile (115)"),
         }
     }
 }
@@ -637,6 +645,8 @@ impl fmt::Display for NtServiceId {
             Self::SendsToSocket => write!(f, "SendsToSocket"),
             Self::ShutsSocket => write!(f, "ShutsSocket"),
             Self::NtNotifyChangeDirectoryFile => write!(f, "NtNotifyChangeDirectoryFile"),
+            Self::NtLockFile => write!(f, "NtLockFile"),
+            Self::NtUnlockFile => write!(f, "NtUnlockFile"),
         }
     }
 }

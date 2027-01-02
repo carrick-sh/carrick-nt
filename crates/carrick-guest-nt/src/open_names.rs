@@ -42,6 +42,12 @@ pub(crate) fn the_file(id: FileId) -> TheFile {
 
 /// One of the kernel's lists.
 pub(crate) struct List<K: Ord, V, S: Sys>(Map<K, V, S>);
+impl<K: Ord, V, S: Sys> List<K, V, S> {
+    /// There's nothing in it.
+    pub(crate) fn new() -> Self {
+        List(Map::new())
+    }
+}
 impl<K: Ord, V, S: Sys> Records<K, V> for List<K, V, S> {
     type Room = Vacant<K, V, S>;
     type Left = (Vacant<K, V, S>, V);

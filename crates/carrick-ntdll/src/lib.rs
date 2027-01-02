@@ -318,6 +318,10 @@ services! {
     carrick_set_socket(_socket: NtHandle, _one: u32, _to: u32) = SetsSocket;
     /// `listen`: how many may stand in its queue.
     carrick_listen(_socket: NtHandle, _queue: i32) = ListensSocket;
+    /// `LockFileEx`, as `NtLockFile` has it: the handle, an event, a routine and its word, the status block, where the part begins and how long it is, a key, at once, alone.
+    carrick_lock_part(_file: NtHandle, _event: NtHandle, _routine: GuestVa, _context: GuestVa, _block: *mut IoStatusBlock, _from: GuestVa, _len: GuestVa, _key: u32, _at_once: u32, _alone: u32) = NtLockFile;
+    /// `UnlockFileEx`, as `NtUnlockFile` has it.
+    carrick_unlock_part(_file: NtHandle, _block: *mut IoStatusBlock, _from: GuestVa, _len: GuestVa, _key: u32) = NtUnlockFile;
     /// `CloseHandle`.
     carrick_close(_handle: NtHandle) = NtClose;
     /// `SetHandleInformation`: whether it goes along to a program that this one starts.

@@ -336,7 +336,10 @@ impl Win32Error {
             0xc000_003b => 161,    // STATUS_OBJECT_PATH_SYNTAX_BAD
             0xc000_0043 => 32,     // STATUS_SHARING_VIOLATION
             0xc000_0044 => 1816,   // STATUS_QUOTA_EXCEEDED
+            0xc000_0054 => 33,     // STATUS_FILE_LOCK_CONFLICT
+            0xc000_0055 => 33,     // STATUS_LOCK_NOT_GRANTED
             0xc000_0056 => 5,      // STATUS_DELETE_PENDING
+            0xc000_007e => 158,    // STATUS_RANGE_NOT_LOCKED
             0xc000_007f => 112,    // STATUS_DISK_FULL
             0xc000_00a2 => 19,     // STATUS_MEDIA_WRITE_PROTECTED
             0xc000_00b0 => 233,    // STATUS_PIPE_DISCONNECTED
@@ -347,6 +350,7 @@ impl Win32Error {
             0xc000_0135 => 126,    // STATUS_DLL_NOT_FOUND
             0xc000_0139 => 127,    // STATUS_ENTRYPOINT_NOT_FOUND
             0xc000_0194 => 1131,   // STATUS_POSSIBLE_DEADLOCK
+            0xc000_01a1 => 307,    // STATUS_INVALID_LOCK_RANGE
             0xc000_0243 => 1224,   // STATUS_USER_MAPPED_FILE
             0xc000_0602 => 1653,   // STATUS_FAIL_FAST_EXCEPTION
             _ => return None,

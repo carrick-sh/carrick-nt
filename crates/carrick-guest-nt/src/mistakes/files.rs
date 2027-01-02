@@ -28,6 +28,14 @@ carrick_wire::mistakes! {
     AFileStaysAsLongAsItWas => ["carrick-guest-nt files::made::tests::a_read_finds_what_is_there_by_then" says "somebody has written since it was opened"];
     /// A file gets shorter in the middle of a read, and the program hears that all has come.
     AShortReadIsAWholeOne => ["carrick-guest-nt files::made::tests::a_read_finds_what_is_there_by_then" says "somebody has made it shorter meanwhile"];
+    /// The last handle of a file is closed, and its locks stay for ever.
+    AClosedFileStaysLocked => ["carrick-nt files::parts_of_files_are_locked_as_on_windows" says "it isn't as on Windows"];
+    /// A thread is in a call for a lock as another one closes the last handle. The lock comes behind the close, and nobody can take it away.
+    ALockComesBehindTheClose => ["carrick-guest-nt files::made::tests::a_lock_never_comes_behind_the_close" says "its handle has gone"];
+    /// A program ends that has shared a handle with its parent, and what it has locked stays so.
+    ALockOutlivesItsProgram => ["carrick-nt files::parts_of_files_are_locked_as_on_windows" says "it isn't as on Windows"];
+    /// A handle that may only append or ask locks a part.
+    AnyHandleLocks => ["carrick-nt files::parts_of_files_are_locked_as_on_windows" says "it isn't as on Windows"];
     /// A read finds out only as it copies that the program has no place for the bytes. They're lost for the next one.
     AWrongBufferTakesBytes => ["carrick-nt a_wrong_read_moves_nothing" says "the first two"];
     /// A folder on the way isn't there, and the program hears that the file isn't.
