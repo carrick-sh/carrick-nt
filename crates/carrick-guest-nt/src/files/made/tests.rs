@@ -5,6 +5,7 @@ use crate::{
     fake::{MIDDLE, Processes, S, Shared, nobody_stops, plenty},
     memory::{self, Kept as KeptPages, Kind as Region, Regions},
     objects,
+    threads::ThreadNr,
 };
 use carrick_arch::{PAGE, Pages, UserVa, VaRange};
 use carrick_files::{IfThere, Target, WriteAt, WriteTo};
@@ -12,7 +13,10 @@ use carrick_kernel::{CpuSet, Kill, Kinds, Process};
 use carrick_ladder::alone::alone;
 use carrick_mem::TakeError;
 use carrick_nt_abi::{FileShares, PageKind, Protection};
-use carrick_nt_user::changes::{Leaves, Writes};
+use carrick_nt_user::{
+    changes::{Leaves, Writes},
+    file_locks::{Holds, Part},
+};
 use carrick_sync::{Gate, SizeL, State, Top};
 use carrick_wire::CpuId;
 use std::{format, string::String, sync::Mutex, vec, vec::Vec};
@@ -189,7 +193,7 @@ impl Names {
         };
         let handle = Object::File(file.clone());
         handle.one_more(&mut cx.at).expect("its first handle");
-        let empty = file.takes(cx, &mine, None, 8);
+        let empty = file.takes(cx, &mine, None, (None, 8));
         assert!(matches!(empty, Ok((0, 0))), "it's empty");
         let text = b"0123456789";
         let room = range(AT, text.len()).expect("a place");
@@ -205,7 +209,10 @@ impl Names {
         let by = &us(&cx.me);
         let wrote = node.write(&mut cx.at, by, to, &mut from, Until::default());
         assert_eq!(wrote.expect("there is room").count, text.len());
-        let (from, some) = file.takes(cx, &mine, None, 8).ok().expect("it's open");
+        let (from, some) = file
+            .takes(cx, &mine, None, (None, 8))
+            .ok()
+            .expect("it's open");
         assert_eq!(
             (from, some),
             (0, 8),
@@ -223,7 +230,7 @@ impl Names {
         let came = bytes::copy(cx, &mine, &node, from, to).ok();
         assert_eq!(came, Some(3), "somebody has made it shorter meanwhile");
         // The place counts from where it is, also behind the end.
-        let next = file.takes(cx, &mine, None, 8);
+        let next = file.takes(cx, &mine, None, (None, 8));
         assert!(matches!(next, Ok((8, 0))), "nothing is there any more");
         assert!(objects::let_go(cx, handle).is_ok(), "it closes");
         Ok(())
@@ -245,10 +252,31 @@ impl Names {
         handle.one_more(&mut cx.at).expect("its first handle");
         Ok(file)
     }
+    /// A thread is in a call for a lock as another one closes the last handle.
+    fn locks(&'static self, cx: &mut Cx<'_, S>) -> Result<(), StartError> {
+        let file = self.opens(cx)?;
+        let here = Part::new(0, 1).expect("it has a last byte");
+        let wants = |cx: &mut Cx<'_, S>, its: &File<S>| {
+            let done = its.locks(&mut cx.at, ThreadNr::FIRST, (here, Holds::Shared));
+            done.map_err(|why| match why {
+                Early::Refused(why) => why,
+                Early::Unwritten | Early::Dying | Early::Moved => unreachable!("nobody ends it"),
+            })
+        };
+        assert_eq!(wants(cx, &file), Ok(()), "nobody has it");
+        // The call has found the open, and the last handle goes before the lock is there.
+        locks::tests::closes_it_in_the_next_call();
+        let closed = Err(NtStatus::STATUS_INVALID_HANDLE);
+        assert_eq!(wants(cx, &file), closed, "its handle has gone");
+        let is_empty = (file.session.locks).with(&mut cx.at, |all, _| all.is_empty());
+        assert!(is_empty, "nobody has a handle, and the file is locked");
+        Ok(())
+    }
     fn writes(cx: &mut Cx<'_, S>, file: &File<S>, pages: usize) -> Result<usize, Early> {
         let its = OneWrite {
             file,
             what: Writes::AtTheHandle,
+            whose: None,
             from: range(AT, pages * PAGE).expect("a place"),
             times: &NewTimes::default,
         };
@@ -388,6 +416,7 @@ impl Shared for Names {
             b"moves" => self.moves(cx),
             b"grows" => self.grows(cx),
             b"loses" => self.loses(cx),
+            b"locks" => self.locks(cx),
             b"empties" => self.empties(cx),
             b"ends after a page" => self.ends_midway(cx, (When::After, 2)),
             b"ends before a page" => self.ends_midway(cx, (When::Before, 3)),
@@ -425,6 +454,12 @@ fn a_file_that_isnt_emptied_is_closed() {
 fn a_write_whose_bytes_go_away_moves_no_handle() {
     let name = "files::made::tests::a_write_whose_bytes_go_away_moves_no_handle";
     alone(name, || does(b"loses"))
+}
+/// Nobody could ever unlock it then.
+#[test]
+fn a_lock_never_comes_behind_the_close() {
+    let name = "files::made::tests::a_lock_never_comes_behind_the_close";
+    alone(name, || does(b"locks"))
 }
 /// What is in stays in, and the handle is behind it. Whoever else has the handle waits for the turn, and gets it.
 fn a_write_ends(name: &str, how: &'static [u8]) {

@@ -15,6 +15,7 @@ mod dispatch;
 mod environment;
 mod exact;
 mod file_asked;
+pub mod file_locks;
 mod heap;
 mod host_names;
 mod keys;

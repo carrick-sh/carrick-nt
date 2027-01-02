@@ -217,6 +217,8 @@ where
             | NtServiceId::ListsFolder
             | NtServiceId::KeepsFolder
             | NtServiceId::NtNotifyChangeDirectoryFile
+            | NtServiceId::NtLockFile
+            | NtServiceId::NtUnlockFile
             | NtServiceId::TellsFolder),
         ) => files::asked(cx, me, call, which),
         Some(NtServiceId::TellsTimes) => about::tell_times(cx, me, call),
