@@ -1013,7 +1013,14 @@ pub const FILE_LINKS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/file_links",
     kind: Kind::Program,
 };
+/// What time it is in another zone (`SystemTimeToTzSpecificLocalTime`), and the name of a group of users (`AllocateAndInitializeSid`, `FreeSid`).
+pub const ZONES_AND_SIDS: Kept = Kept {
+    file: "zones_and_sids.exe",
+    package: "crates/carrick-conformance-nt/fixtures/zones_and_sids",
+    kind: Kind::Program,
+};
 pub const ALL: &[Kept] = &[
+    ZONES_AND_SIDS,
     FILE_LINKS,
     FILE_LOCKS,
     STARTS_ONE,
