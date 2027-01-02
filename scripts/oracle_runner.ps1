@@ -25,7 +25,12 @@ param (
     [string]$AppArgs = "",
 
     [Parameter(Mandatory=$false)]
-    [string[]]$EnvVars = @()
+    [string[]]$EnvVars = @(),
+
+    # Who starts the program inside the container. Only a program that needs the administrator gets it.
+    [Parameter(Mandatory=$false)]
+    [ValidateSet("ContainerUser", "ContainerAdministrator")]
+    [string]$User = "ContainerUser"
 )
 
 $ErrorActionPreference = "Stop"
@@ -93,7 +98,7 @@ try {
         $ArgSuffix = " $AppArgs"
     }
 
-    $DockerArgs = "run --name $ContainerName --rm $EnvFlags -v `"${TempHostDir}:C:\app:ro`" $ImageTag C:\app\$ExeFileName$ArgSuffix"
+    $DockerArgs = "run --name $ContainerName --rm --user $User $EnvFlags -v `"${TempHostDir}:C:\app:ro`" $ImageTag C:\app\$ExeFileName$ArgSuffix"
 
     $ProcessInfo = New-Object System.Diagnostics.ProcessStartInfo
     $ProcessInfo.FileName = "docker"
@@ -172,6 +177,7 @@ try {
                 "os" = $OSCaption
                 "build" = $FullBuild
                 "container_image" = $ImageTag
+                "user" = $User
             }
             "binary_hash_sha256" = $BinaryHash
             "captured_at_utc" = $CapturedAtUtc

@@ -4,7 +4,7 @@
 //! a remote Windows Server 2025 host reached over SSH. Captures stdout, stderr,
 //! exit code, and cryptographic hashes, generating an immutable `OracleReceipt`.
 
-use crate::receipt::{compute_sha256, OracleReceipt};
+use crate::receipt::{compute_sha256, OracleReceipt, User};
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -76,6 +76,8 @@ pub struct CaptureConfig {
     pub output_receipt_path: Option<PathBuf>,
     pub app_args: Option<String>,
     pub env_vars: Vec<String>,
+    /// Who starts the program there.
+    pub user: User,
 }
 
 impl CaptureConfig {
@@ -97,6 +99,7 @@ impl CaptureConfig {
             output_receipt_path: None,
             app_args: None,
             env_vars: Vec::new(),
+            user: User::ContainerUser,
         }
     }
 }
@@ -125,8 +128,8 @@ fn format_ps_invocation(config: &CaptureConfig, remote_ps1: &str, remote_bin: &s
     };
 
     format!(
-        "powershell -NoProfile -ExecutionPolicy Bypass -File \"{remote_ps1}\" -ExePath \"{remote_bin}\" -ImageTag \"{}\" -TimeoutSeconds {}{app_args_flag}{env_vars_flag}",
-        config.container_image, config.timeout_seconds
+        "powershell -NoProfile -ExecutionPolicy Bypass -File \"{remote_ps1}\" -ExePath \"{remote_bin}\" -ImageTag \"{}\" -TimeoutSeconds {} -User {}{app_args_flag}{env_vars_flag}",
+        config.container_image, config.timeout_seconds, config.user
     )
 }
 

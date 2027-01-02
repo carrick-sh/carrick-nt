@@ -64,6 +64,31 @@ pub struct OracleHostInfo {
     pub os: String,
     pub build: String,
     pub container_image: String,
+    /// Who started the program there. Older recordings don't say it: see [`OracleHostInfo::who`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<User>,
+}
+impl OracleHostInfo {
+    /// Until the recordings said it, nobody but `ContainerUser` started a program.
+    pub fn who(&self) -> User {
+        self.user.unwrap_or(User::ContainerUser)
+    }
+}
+
+/// The two users that Windows' own images have. The names are theirs, and the runner's `-User` takes the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum User {
+    /// May do little, as most programs expect it.
+    ContainerUser,
+    ContainerAdministrator,
+}
+impl fmt::Display for User {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            User::ContainerUser => "ContainerUser",
+            User::ContainerAdministrator => "ContainerAdministrator",
+        })
+    }
 }
 
 /// Exact execution results captured from the Windows container.

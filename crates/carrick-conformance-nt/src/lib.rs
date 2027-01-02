@@ -30,6 +30,6 @@ pub use harness::{
     ExecutionPlan, HarnessError, DEFAULT_PINNED_NANOSERVER_IMAGE,
 };
 pub use receipt::{
-    compute_sha256, OracleHostInfo, OracleReceipt, ReceiptExecution, ReceiptMetadata,
+    compute_sha256, OracleHostInfo, OracleReceipt, ReceiptExecution, ReceiptMetadata, User,
     ORACLE_RECEIPT_SCHEMA_V1,
 };
