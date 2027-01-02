@@ -137,7 +137,11 @@ fn an_unlock_names_the_part() {
     let (one, here) = (whose(1, 4), part(10, 10));
     let mut all = none();
     let nobody = Err(NtStatus::STATUS_RANGE_NOT_LOCKED);
+    // The place of this one is free by the time the shared lock comes. So that lies before the other one, and is found first.
+    let before = part(90, 1);
+    locks(&mut all, one, before, Holds::Shared).expect("nobody has it");
     locks(&mut all, one, here, Holds::Alone).expect("nobody has it");
+    goes(&mut all, FILE, before, one).expect("it's locked");
     locks(&mut all, one, here, Holds::Shared).expect("it's the same one");
     for wrong in [part(10, 5), part(11, 9), part(0, 100), part(10, 0)] {
         let said = goes(&mut all, FILE, wrong, one);

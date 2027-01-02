@@ -724,6 +724,42 @@ fn a_child_has_the_same_folder() {
         nothing_is_left(machine);
     })
 }
+/// A child locks the beginning of its parent's open file and ends. The parent still has the file open, and nobody has any of it locked.
+#[test]
+fn what_a_child_has_locked_goes_with_it() {
+    alone(|| {
+        let machine = machine(2);
+        let file = letters(r"t\ours");
+        let (theirs, len) = (ROOT + 4, NAMES);
+        let mut child = Calls::new();
+        // So its first word is a length: 48.
+        child.open(&Open::of(&file));
+        child.also(Asks {
+            number: Of::NtLockFile.as_u32().into(),
+            first: [theirs, 0, 0, 0],
+            more: [WRITTEN, WRITTEN - 8, len, 0, 1],
+        });
+        let list = list_with(makes_calls(), &[], child.data());
+        let mut calls = Calls::new();
+        calls.open(&Open {
+            named: ANY_CASE | GOES_ALONG,
+            rights: READS | WRITES | WAIT,
+            ..makes(&file, 2)
+        });
+        calls.also(asks(Of::StartsProgram, [SAYS, 0]));
+        calls.also(waits_for(ROOT + 8));
+        calls.also(Asks::write(theirs, DATA, 5, WRITTEN));
+        let mut output = run(&machine, with_a_child(&calls, &with_bytes(1), &list));
+        // Each has written a page of answers, and the child was there first.
+        let ours = output.stderr.bytes.split_off(PAGE);
+        let locked = &output.stderr.bytes[24 * 2..][..4];
+        assert_eq!(locked, [0; 4], "the child's lock");
+        output.stderr.bytes = ours;
+        let found = found(&calls.all, output);
+        assert_eq!(found.answers, [0; 5], "its parent writes there");
+        nothing_is_left(machine);
+    })
+}
 // One thread makes a file and shares it with nobody, and another one looks for it all the time. `[rbx]` is how often, and each round has a name of its own. Whoever makes it always has it, and the other
 // one hears that somebody does. It ends with 77, or with 1 if somebody else was there first.
 code!(
