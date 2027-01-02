@@ -196,7 +196,9 @@ fn a_program_hears_why_another_one_doesnt_start() {
         }
         let machine = machine(1);
         for (what, call, error) in all {
-            let program = Program::with_files(&call.file(), &files).expect("it can start");
+            let (file, mut files) = (call.file(), files.clone());
+            files.file("program.exe", &*file).expect("a name");
+            let program = Program::with_files(&file, &files).expect("it can start");
             let what_starts = program
                 .launch(&Parameters::default())
                 .expect("it can start");
@@ -206,6 +208,79 @@ fn a_program_hears_why_another_one_doesnt_start() {
                 End { how, code: error },
                 "{what}"
             );
+        }
+        nothing_is_left(machine);
+    })
+}
+// It opens its own file to read and shares what 71 says, starts it, and ends with the error, or with 0 if there was none.
+file!(
+    holds_its_file,
+    [
+        50 "CreateFileW",
+        51 "CreateProcessW",
+        52 "GetLastError",
+        53 "ExitProcess",
+    ],
+    "jmp 21f",
+    ".balign 16",
+    // At 0x1010.
+    "71: .long 0, 0, 0, 0",
+    "72: .short 'C', ':', 92, 'p', 'r', 'o', 'g', 'r', 'a', 'm', '.', 'e', 'x', 'e', 0",
+    "21: sub rsp, 0x108",
+    "lea rdi, [rsp + 0x50]",
+    "xor eax, eax",
+    "mov ecx, 16",
+    "rep stosq",
+    "mov dword ptr [rsp + 0x50], 104",
+    // To read, and the file is there.
+    "lea rcx, [rip + 72b]",
+    "mov edx, 0x80000000",
+    "mov r8d, [rip + 71b]",
+    "xor r9d, r9d",
+    "mov qword ptr [rsp + 0x20], 3",
+    "mov [rsp + 0x28], r9",
+    "mov [rsp + 0x30], r9",
+    "call qword ptr [rip + 50f]",
+    "cmp rax, -1",
+    "mov ecx, 777",
+    "je 22f",
+    "lea rcx, [rip + 72b]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    // Without that it would have to name the three standard handles.
+    "mov qword ptr [rsp + 0x20], 1",
+    // Suspended, so that it never does the same.
+    "mov qword ptr [rsp + 0x28], 4",
+    "mov [rsp + 0x30], r9",
+    "mov [rsp + 0x38], r9",
+    "lea rax, [rsp + 0x50]",
+    "mov [rsp + 0x40], rax",
+    "lea rax, [rsp + 0xe0]",
+    "mov [rsp + 0x48], rax",
+    "call qword ptr [rip + 51f]",
+    "xor ecx, ecx",
+    "test eax, eax",
+    "jnz 22f",
+    "call qword ptr [rip + 52f]",
+    "mov ecx, eax",
+    "22: call qword ptr [rip + 53f]",
+    "ud2",
+);
+/// Whoever has the program's own file open and doesn't share reading stands in its way, as with every other file (`other_files.json`).
+#[test]
+fn a_program_cant_start_its_file_if_somebody_keeps_it() {
+    alone(|| {
+        let machine = machine(1);
+        for (shares, error) in [(0u32, 32), (1, 0)] {
+            let mut file = holds_its_file().to_vec();
+            file[0x200 + 0x10..][..4].copy_from_slice(bytes_of(&shares));
+            let mut files = Folder::default();
+            files.file("program.exe", &*file).expect("a name");
+            let program = Program::with_files(&file, &files).expect("it can start");
+            let what = program.launch(&Parameters::default());
+            let end = run(&machine, what.expect("it can start")).end;
+            assert_eq!(end.code, error, "it shares {shares}");
         }
         nothing_is_left(machine);
     })
@@ -1447,7 +1522,9 @@ file!(
 #[test]
 fn a_program_and_its_child_have_one_name() {
     alone(|| {
-        let program = Program::new(asks_for_the_name()).expect("a program");
+        let (file, mut files) = (asks_for_the_name(), Folder::default());
+        files.file("program.exe", file).expect("a name");
+        let program = Program::with_files(file, &files).expect("a program");
         let long = "n".repeat(63);
         let machine = machine(2);
         let all = [None, Some("build-7"), Some(&*long)].map(|name| {

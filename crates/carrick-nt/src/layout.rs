@@ -88,6 +88,8 @@ pub struct Program {
     missing: Vec<MissingFunction>,
 }
 impl Program {
+    /// Its file isn't on its drive, so it can't start itself once more.
+    ///
     /// Bare: somebody's program, all of its file, and nobody has looked at it yet.
     pub fn new(file: &[u8]) -> Result<Program, BadProgram> {
         Program::with_files(file, &Folder::default())

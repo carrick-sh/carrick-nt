@@ -784,7 +784,9 @@ fn its_own_folder() -> Folder {
 /// The program that asks Windows where a new one begins. With an `s` behind its name it says so for itself, and with an `n` it starts itself once more, without a word
 /// about a folder.
 fn begins_in(machine: &Machine, folder: &str, word: &str) -> String {
-    let files = its_own_folder();
+    let mut files = its_own_folder();
+    let itself = files.file("program.exe", NODE_SMALL.read());
+    itself.expect("a name");
     let program = Program::with_files(&NODE_SMALL.read(), &files).expect("a program");
     let told = Parameters {
         command_line: format!("node_small {word}"),

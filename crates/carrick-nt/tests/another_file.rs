@@ -25,6 +25,7 @@ const NOT_STARTED: u32 = 0x4000_0000;
 /// It has come back from deep down its stack.
 const CAME_BACK: u32 = 0x33;
 const STARTER: &str = r"C:\app\s.exe";
+const NO_LIBRARY: u32 = 0xc000_0135;
 const NO_FUNCTION: u32 = 0xc000_0139;
 const DAMAGED: u32 = 0xc000_007b;
 const TAKEN: u32 = 0xc000_0018;
@@ -345,6 +346,37 @@ fn a_program_starts_a_file_that_it_has_made() {
         ] {
             let is = code(&machine, &program, words);
             assert_eq!(is, wanted, "{words}: {is:#x}, and not {wanted:#x}");
+        }
+        nothing_is_left(machine);
+    })
+}
+/// Its own file is as good as any other: the new program is what lies on the drive under that name. So here each drive has something else there than what was launched.
+#[test]
+fn a_program_that_starts_itself_gets_the_file_on_its_drive() {
+    alone(|| {
+        let ends = ends(0x11);
+        let asks = file(Made::new(Does::Asks));
+        let text = b"this is a text";
+        let machine = machine(2);
+        for (what, its, wanted) in [
+            ("another program", Some(("app/s.exe", &ends[..])), 0x11),
+            (
+                "one without its library",
+                Some(("app/s.exe", &asks)),
+                NO_LIBRARY,
+            ),
+            ("a text", Some(("app/s.exe", text)), error(193)),
+            ("nothing", Some(("app/other.exe", &ends)), error(2)),
+            ("no folder", None, error(3)),
+        ] {
+            let mut files = Folder::default();
+            files.file("here/x", b"x".as_slice()).expect("a name");
+            if let Some((name, bytes)) = its {
+                files.file(name, bytes).expect("a name")
+            }
+            let program = Program::with_files(&STARTS_ONE.read(), &files).expect("it can start");
+            let is = code(&machine, &program, STARTER);
+            assert_eq!(is, wanted, "{what}: {is:#x}, and not {wanted:#x}");
         }
         nothing_is_left(machine);
     })
