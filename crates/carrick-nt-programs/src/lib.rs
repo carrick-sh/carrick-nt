@@ -1001,7 +1001,14 @@ pub const SOCKET_OPTIONS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/socket_options",
     kind: Kind::Program,
 };
+/// What a lock on a part of a file does (`LockFileEx`): which ones get in each other's way, who may still read and write there, who waits for one and hears of it, and how long it lasts.
+pub const FILE_LOCKS: Kept = Kept {
+    file: "file_locks.exe",
+    package: "crates/carrick-conformance-nt/fixtures/file_locks",
+    kind: Kind::Program,
+};
 pub const ALL: &[Kept] = &[
+    FILE_LOCKS,
     STARTS_ONE,
     FULL_JOB,
     SOCKET_OPTIONS,
