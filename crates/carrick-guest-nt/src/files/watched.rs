@@ -374,6 +374,7 @@ fn waits<S: Sys>(
 ) -> Result<Waits<S>, Early> {
     let (kind, session) = (me.process.kind, &me.process.session);
     let (reader, door) = new_door(cx, &kind.pipes, session)?;
+    // Without an operation it may just be dropped, here and below: it has no rows then, and nobody waits at the other end of its pipe.
     let side = OpSide::reads(&mut cx.at, &kind.pipes.going.operations, &reader)?;
     let asked = Asked {
         watched,
@@ -381,7 +382,7 @@ fn waits<S: Sys>(
         stage: Locked::new(Stage::New),
         // And its door's side.
         _taken: session.takes(if wrong!(AReadCountsForNobody) {
-            Amount::of(0)
+            Amount::NONE
         } else {
             Amount::of(2)
         })?,
@@ -403,7 +404,6 @@ fn waits<S: Sys>(
         // Windows lets it wait behind the first one, and nobody has asked it how.
         Asks::SomebodyWaits(behind) => {
             drop(behind);
-            OpSide::the_last_handle_goes(side, &mut cx.at.lend());
             Err(Early::Unwritten)
         }
     }

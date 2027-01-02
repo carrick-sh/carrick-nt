@@ -66,6 +66,8 @@ carrick_wire::mistakes! {
     NewsLieWithoutGaps => ["carrick-nt a_read_hears_of_new_names" says "how long all of it is"];
     /// News that nobody has read yet are no records of the container.
     NewsCountForNobody => ["carrick-nt news_that_nobody_reads_have_a_limit" says "nothing is left for the last one"];
+    /// A way through many folders with long names is as much as one short name.
+    LongNewsAreOneRecord => ["carrick-guest-nt files::news::tests::whoever_takes_news_along_says_their_way" says "51,000 bytes of names"];
     /// A read that waits is none either.
     AReadCountsForNobody => ["carrick-nt a_read_counts_for_its_container" says "one record too few"];
     /// There is no room for a read, and the watch has it all the same. So nobody can ever read there again.

@@ -390,7 +390,9 @@ fn with_so_much_left(free: u64, calls: &Calls) -> Found {
 #[test]
 fn a_read_counts_for_its_container() {
     alone(|| {
-        for (free, says) in [(14, PENDING), (13, NtStatus::STATUS_INSUFFICIENT_RESOURCES)] {
+        // Each time another one of its records is the first that has no room, and nothing is left of those before it.
+        let refused = (6..14).map(|free| (free, NtStatus::STATUS_INSUFFICIENT_RESOURCES));
+        for (free, says) in refused.chain([(14, PENDING)]) {
             let (calls, first) = begins_to_watch();
             let its = with_so_much_left(free, &calls).answers[first];
             assert_eq!(

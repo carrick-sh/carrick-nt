@@ -204,10 +204,7 @@ impl Shared for Two {
         for name in [&b"c"[..], b"b", b"a"] {
             all.push(Bytes::new(&mut cx.at, name)?).ok().expect("room")
         }
-        let names = Names {
-            all,
-            _taken: taken(),
-        };
+        let names = Names::new(all, session).expect("there is room");
         let names = Ref::new(&mut cx.at, &self.0.news.names, names)?;
         let comes = |cx: &mut Cx<'_, S>, to: u32, its: &[u8]| {
             let story = Story {
@@ -236,6 +233,19 @@ impl Shared for Two {
         // The last one comes first. Each of the two has changed its folder too.
         let all = [r"a\b\c", r"a\b\c\one", r"a\b", r"a\b\other"];
         assert_eq!(heard, all, "each by its own way");
+        // And they count by how long they are.
+        let mut long = Array::new();
+        long.reserve(&mut cx.at, 200)?;
+        for _ in 0..200 {
+            long.push(Bytes::new(&mut cx.at, &[b'n'; 255])?)
+                .ok()
+                .expect("room")
+        }
+        let before = session.records.now();
+        let long = Names::new(long, session).expect("there is room");
+        let more = session.records.now() - before;
+        assert_eq!(more, 50, "51,000 bytes of names");
+        drop(long);
         let reader = reader.expect("it's open");
         reader.ends(&mut session.table(&mut cx.at));
         stands.ends(&mut session.table(&mut cx.at));

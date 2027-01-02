@@ -94,6 +94,17 @@ pub(crate) struct Names<S: Sys> {
 impl<S: Sys> Pooled for Names<S> {
     fn last(&mut self, _: &mut At<'_, Drain>) {}
 }
+impl<S: Sys> Names<S> {
+    /// They count by their length, because whoever goes down one folder at a time has no longest path.
+    ///
+    /// Bare: as in the record.
+    fn new(all: Array<Bytes<S>, S>, session: &Session<S>) -> Option<Names<S>> {
+        let bytes = all.iter().map(|name| name.len());
+        let bytes = bytes.fold(0, usize::saturating_add);
+        let _taken = session.takes(Amount::of_bytes(bytes)).ok()?;
+        Some(Names { all, _taken })
+    }
+}
 /// The same, from one of those folders on.
 pub(crate) struct WayTo<S: Sys> {
     names: Ref<Names<S>>,
@@ -352,9 +363,9 @@ impl<S: Sys> Watched<S> {
     ) -> Option<()> {
         let (len, name) = self.way(at, tale, news.called)?;
         let amount = if wrong!(NewsCountForNobody) {
-            Amount::of(0)
+            Amount::NONE
         } else {
-            Amount::ONE
+            Amount::of_bytes(name.len().saturating_mul(size_of::<u16>()))
         };
         let entry = Entry {
             action: news.action,
@@ -555,13 +566,9 @@ where
         all.push(its.name).ok()?;
         node = its.above
     }
-    let names = Names {
-        all,
-        _taken: me.process.session.takes(Amount::ONE).ok()?,
-    };
+    let names = Names::new(all, &me.process.session)?;
     Ref::new(&mut cx.at, &me.process.kind.news.names, names).ok()
 }
-
 #[inline(never)]
 fn called<S: Sys>(
     cx: &mut Cx<'_, S>,
