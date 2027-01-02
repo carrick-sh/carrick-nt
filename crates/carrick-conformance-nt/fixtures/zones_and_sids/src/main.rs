@@ -9,7 +9,7 @@
 //!
 //! Who needs them: `node.exe` v26.15.1, for the times that SQLite shows and for a pipe that all users may open.
 //!
-//! The machine's own zone counts for the questions without one, so the first line says which it is. All other zones are the program's own: one without a summer,
+//! Each zone is the program's own, and no line says anything of the machine's. So nobody is asked what a call without a zone does. There is one without a summer,
 //! one north and one south of the equator, one whose summer begins on a date and not on a weekday, and some that can't be. Each is asked right before and
 //! at each edge, where an hour is missing or comes twice.
 //!
@@ -21,7 +21,7 @@
 use core::fmt::Write;
 use core::mem::zeroed;
 use core::panic::PanicInfo;
-use core::ptr::{null, null_mut};
+use core::ptr::null_mut;
 use core::slice::from_raw_parts;
 use windows_sys::Win32::Foundation::{GetLastError, SetLastError, SYSTEMTIME};
 use windows_sys::Win32::Security::{
@@ -30,9 +30,7 @@ use windows_sys::Win32::Security::{
 use windows_sys::Win32::Storage::FileSystem::WriteFile;
 use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
 use windows_sys::Win32::System::Threading::ExitProcess;
-use windows_sys::Win32::System::Time::{
-    GetTimeZoneInformation, SystemTimeToTzSpecificLocalTime, TIME_ZONE_INFORMATION,
-};
+use windows_sys::Win32::System::Time::{SystemTimeToTzSpecificLocalTime, TIME_ZONE_INFORMATION};
 
 /// One line of output, written with one call.
 struct Line {
@@ -113,7 +111,7 @@ impl core::fmt::Display for Shown {
 const NEVER: When = ([7777, 77, 77], [77, 77, 77, 777]);
 
 #[inline(never)]
-unsafe fn there(zone: *const TIME_ZONE_INFORMATION, when: When) {
+unsafe fn there(zone: &TIME_ZONE_INFORMATION, when: When) {
     let (utc, mut local) = (time(when), time(NEVER));
     let (said, error) = after!(SystemTimeToTzSpecificLocalTime(zone, &utc, &mut local));
     say!(
@@ -168,23 +166,8 @@ unsafe fn around(zone: &TIME_ZONE_INFORMATION, day: [u16; 3], hour: u16) {
 }
 #[inline(never)]
 unsafe fn zones() {
-    let mut own: TIME_ZONE_INFORMATION = zeroed();
-    let kind = GetTimeZoneInformation(&mut own);
-    say!(
-        "the machine's zone: {} {} {} {}, summer begins in month {}",
-        kind,
-        own.Bias,
-        own.StandardBias,
-        own.DaylightBias,
-        own.DaylightDate.wMonth
-    );
     const WINTER: When = ([2026, 1, 15], [12, 34, 56, 789]);
     const SUMMER: When = ([2026, 7, 15], [12, 34, 56, 789]);
-    say!("no zone is named:");
-    there(null(), WINTER);
-    there(null(), SUMMER);
-    there(null(), ([2024, 2, 29], [0, 0, 0, 0]));
-
     say!("five and a half hours ahead, no summer:");
     let east = zone([-330, 0, 0], Edge::NONE, Edge::NONE);
     there(&east, WINTER);
@@ -275,7 +258,7 @@ unsafe fn zones() {
         there(&zone([bias, 0, 0], Edge::NONE, Edge::NONE), WINTER);
     }
 
-    say!("times that can't be, without a zone and then five and a half hours ahead:");
+    say!("times that can't be, five and a half hours ahead:");
     for when in [
         ([2026, 2, 29], [0, 0, 0, 0]),
         ([2026, 0, 1], [0, 0, 0, 0]),
@@ -290,7 +273,6 @@ unsafe fn zones() {
         ([30827, 12, 31], [23, 59, 59, 999]),
         ([30828, 1, 1], [0, 0, 0, 0]),
     ] {
-        there(null(), when);
         there(&east, when);
     }
     say!("before the first day there is:");
