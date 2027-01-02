@@ -2,8 +2,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 mod small;
-use carrick::How;
-use carrick_nt::{Folder, IfMissing, Parameters, Program};
+use carrick::{How, Machine, Output};
+use carrick_conformance_nt::programs::STARTS_ONE;
+use carrick_nt::{BadProgram, Folder, IfMissing, Parameters, Program};
 use carrick_wire::bytes_of;
 use common::*;
 use small::{
@@ -205,7 +206,24 @@ const NOT_THERE: u32 = 0xc000_0139;
 const READS_THERE: Does = Does::Raw(&[0x8b, 0x00]);
 /// `mov ecx, 1` and `mov rdx, rax`.
 const ASKS_IT_FIRST: Does = Does::Raw(&[0xb9, 1, 0, 0, 0, 0x48, 0x89, 0xc2]);
-/// The program calls a function that nobody has. It says which one, and ends, whatever handlers it has.
+/// Both ways to start the program among these files: the machine does it, or another program.
+fn both_ways(mut files: Folder) -> [(Folder, &'static str); 2] {
+    let itself = files.clone();
+    let starter = files.file("app/s.exe", STARTS_ONE.read());
+    starter.expect("a name");
+    [(itself, AT), (files, r"C:\app\s.exe")]
+}
+/// Its line is for `starts_one.exe`, and the other program doesn't look at it.
+fn starts(machine: &Machine, program: Result<Program, BadProgram>, path: &str) -> Output {
+    let told = Parameters {
+        path: path.into(),
+        command_line: format!("s.exe {AT}"),
+        ..Parameters::default()
+    };
+    let launch = program.expect("it can start").launch(&told);
+    run(machine, launch.expect("it can start"))
+}
+/// The program calls a function that nobody has. It says which one, and ends, whatever handlers it has. It's the same if another program has started it.
 #[test]
 fn a_missing_function_ends_the_program() {
     let names = [
@@ -248,14 +266,12 @@ fn a_missing_function_ends_the_program() {
     let files = cases.map(|(does, says)| (beside(program(&wants, &does).file()), says));
     alone(move || {
         let machine = machine(2);
-        for (files, says) in files {
-            let program = Program::from_files_if_missing(AT, &files, IfMissing::EndsWhenCalled);
-            let program = program.expect("it can start");
-            let told = Parameters {
-                path: AT.into(),
-                ..Parameters::default()
-            };
-            let its = run(&machine, program.launch(&told).expect("it can start"));
+        let each = files.into_iter();
+        let each =
+            each.flat_map(|(files, says)| both_ways(files).map(|(files, by)| (files, by, says)));
+        for (files, by, says) in each {
+            let program = Program::from_files_if_missing(by, &files, IfMissing::EndsWhenCalled);
+            let its = starts(&machine, program, by);
             let text = String::from_utf8_lossy(&its.stderr.bytes);
             assert_eq!(
                 (its.end.how, its.end.code),
@@ -308,19 +324,63 @@ fn nobody_opens_the_page_of_a_missing_function() {
     });
     alone(move || {
         let machine = machine(2);
-        for files in files {
-            let program = Program::from_files_if_missing(AT, &files, IfMissing::EndsWhenCalled);
-            let program = program.expect("it can start");
-            let told = Parameters {
-                path: AT.into(),
-                ..Parameters::default()
-            };
-            let its = run(&machine, program.launch(&told).expect("it can start"));
+        for (files, by) in files.into_iter().flat_map(both_ways) {
+            let program = Program::from_files_if_missing(by, &files, IfMissing::EndsWhenCalled);
+            let its = starts(&machine, program, by);
             assert_eq!(
                 (its.end.how, its.end.code),
                 (How::Exited, NOT_THERE),
                 "it got an answer"
             );
+        }
+        nothing_is_left(machine);
+    })
+}
+/// Somebody who starts a program says whether it and all that it starts may lack something, and by itself none may. Without that the other program ends before its first step, as on Windows
+/// (`entry_points.json`), and says nothing. It may still not lack a function that our own library has under another number, and one that is sent on to nobody.
+#[test]
+fn a_started_program_lacks_nothing_by_itself() {
+    const NO_LIBRARY: u32 = 0xc000_0135;
+    // `mov ecx, 7`.
+    let ends = [ENTERS, Does::Raw(&[0xb9, 7, 0, 0, 0]), Does::Calls(0)];
+    let exits = ("KERNEL32.dll", &[Wants::Name("ExitProcess")][..]);
+    let all = [
+        (
+            ("KERNEL32.dll", &[Wants::Name("Nobodys")][..]),
+            NOT_THERE,
+            7,
+        ),
+        (("nobodys.dll", &[Wants::Name("nobody")][..]), NO_LIBRARY, 7),
+        (
+            ("KERNEL32.dll", &[Wants::Number(7)][..]),
+            NOT_THERE,
+            NOT_THERE,
+        ),
+        (("to_nobody.dll", &[SAYS][..]), NOT_THERE, NOT_THERE),
+    ];
+    let all = all.map(|(wants, strict, may)| {
+        let mut files = beside(program(&[exits, wants], &ends).file());
+        let starter = files.file("app/s.exe", STARTS_ONE.read());
+        starter.expect("a name");
+        (files, strict, may)
+    });
+    alone(move || {
+        let machine = machine(2);
+        let by = r"C:\app\s.exe";
+        for (files, strict, may) in all {
+            for (if_missing, code) in [
+                (IfMissing::StopsTheStart, strict),
+                (IfMissing::EndsWhenCalled, may),
+            ] {
+                let program = Program::from_files_if_missing(by, &files, if_missing);
+                let its = starts(&machine, program, by);
+                assert_eq!(
+                    (its.end.how, its.end.code),
+                    (How::Exited, code),
+                    "{if_missing:?}: who may start without it"
+                );
+                assert_eq!(its.stderr.bytes, b"", "nobody has called it");
+            }
         }
         nothing_is_left(machine);
     })

@@ -225,7 +225,12 @@ pub(super) fn us<'a, S: Sys>(me: &'a Current<'a, S>) -> Asker<'a, S> {
 }
 pub(super) fn kept(marks: FileMarks) -> OwnerBytes {
     let (marks, room) = (marks.as_u32(), None);
-    Kept { marks, room }.into()
+    Kept {
+        marks,
+        room,
+        ..Kept::default()
+    }
+    .into()
 }
 /// These times are now.
 pub(super) fn are(which: Moments, now: WallTime) -> NewTimes {

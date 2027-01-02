@@ -6,7 +6,7 @@ use crate::{BadProgram, Folder, folder::pack};
 use carrick::LaunchSpec;
 use carrick_arch::{Rights, VaRange};
 use carrick_guest_nt::NT;
-use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch};
+use carrick_nt_payload::{Image, Lie, MayLack, Part, Region, Start, Stretch};
 use carrick_wire::{MOST_BYTES, wrong};
 use std::{
     env,
@@ -93,8 +93,12 @@ pub(crate) fn list(start: Start, in_file: &[Part], own: &Parts) -> Result<Vec<u8
 pub(crate) struct Shared(Arc<File>);
 impl Shared {
     /// Bare: the bytes of a program and its libraries.
-    pub(crate) fn of(bytes: &[u8], files: &Folder) -> Result<Shared, BadProgram> {
-        let image = packed(bytes, files)?;
+    pub(crate) fn of(
+        bytes: &[u8],
+        may_lack: MayLack,
+        files: &Folder,
+    ) -> Result<Shared, BadProgram> {
+        let image = packed((bytes, may_lack), files)?;
         Ok(Shared(image.into()))
     }
     /// Bare: what [`list`] has made.
@@ -132,7 +136,7 @@ pub fn launch_with(
 ) -> Result<LaunchSpec, BadProgram> {
     let parts = Parts::of(parts, Lie::InTheFile)?;
     let list = list(start, &parts.all, &Parts::default())?;
-    Ok(Shared::of(&parts.bytes, files)?.launch(list))
+    Ok(Shared::of(&parts.bytes, MayLack::default(), files)?.launch(list))
 }
 /// The same bytes in a file of their own, and these behind them.
 #[cfg(carrick_planted)]
@@ -147,7 +151,7 @@ fn another(image: &File, more: &[u8]) -> File {
 }
 
 /// Bare: what is in the program's file.
-fn packed(bytes: &[u8], files: &Folder) -> Result<File, BadProgram> {
+fn packed(bytes: (&[u8], MayLack), files: &Folder) -> Result<File, BadProgram> {
     let mut file = nameless()?;
     let mut to = BufWriter::new(&mut file);
     let len = pack(bytes, files, &mut to)?;

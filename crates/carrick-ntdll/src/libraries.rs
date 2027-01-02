@@ -56,8 +56,14 @@ use core::{
     reason = "each list in there takes its memory where that can fail, and the load ends with error 8"
 )]
 mod coming;
+#[expect(
+    clippy::disallowed_types,
+    reason = "each list in there takes its memory where that can fail, and the program ends with that error"
+)]
+mod missing;
 mod program;
 use coming::{brings, Coming, Looks, Those};
+use missing::Missing;
 pub(crate) use program::{goes_on, reads_itself};
 
 /// The reader of files keeps its lists on the program's heap, for as long as a load takes.
@@ -646,14 +652,18 @@ impl WideName {
 }
 
 /// Finds for a file what its list of imports names. The numbers that Windows has for sockets are known.
-struct Finds<'a>(Which<'a>);
+struct Finds<'a> {
+    which: Which<'a>,
+    /// `None`: nobody starts without one of them.
+    missing: Option<&'a Missing>,
+}
 impl ExportProvider for Finds<'_> {
     fn resolve(
         &self,
         dll: &str,
         symbol: ImportSymbolRef<'_>,
     ) -> Result<VirtualAddress, ImportError> {
-        let its = named(dll, self.0);
+        let its = named(dll, self.which);
         let is_for_sockets = || {
             let mut wide = [0; 10];
             writes(&mut wide, "ws2_32.dll");
@@ -666,13 +676,31 @@ impl ExportProvider for Finds<'_> {
                 known.map_or(Called::Number(number), |name| Called::Name(name.as_bytes()))
             }
         };
-        let found = its.and_then(|its| looks_in(its, wanted, self.0).ok());
-        let at = found.map(|at| VirtualAddress::new(at.as_u64()));
-        // Only the number of the error goes on to the program.
-        at.ok_or(ImportError::OrdinalNotFound {
-            dll: Default::default(),
-            ordinal: 0,
-        })
+        let found = its.map(|its| looks_in(its, wanted, self.which));
+        // Ours have other numbers than Windows' own. So nobody would know which function that is, and the program doesn't start.
+        let is_a_number_of_ours = || {
+            let is_ours = its.is_some_and(|its| its.numbers == Numbers::OURS);
+            is_ours && matches!(wanted, Called::Number(_))
+        };
+        let missing = self.missing.filter(|_| !is_a_number_of_ours());
+        match (found, missing) {
+            (Some(Ok(at)), _) => Ok(VirtualAddress::new(at.as_u64())),
+            // It's sent on to a library that no file names. That stops the start too.
+            (Some(Err(Win32Error::MOD_NOT_FOUND)), _) | (_, None) => {
+                // Only the number of the error goes on to the program.
+                Err(ImportError::OrdinalNotFound {
+                    dll: Default::default(),
+                    ordinal: 0,
+                })
+            }
+            (None | Some(Err(_)), Some(missing)) => {
+                // What goes wrong here is always the memory for one more.
+                let no_room = |_| ImportError::TooManyImports {
+                    limit: Limit::Imports.most(),
+                };
+                missing.page(dll, symbol).map_err(no_room)
+            }
+        }
     }
 }
 
@@ -1113,13 +1141,15 @@ fn plan<'f>(
     heads: &PeHeaders,
     whole: &'f [u8],
     at: GuestVa,
-    which: Which<'_>,
+    finds: Finds<'_>,
 ) -> Result<MappingPlan<'f>, NtStatus> {
-    let loader = PeLoader::new(Finds(which)).with_base(VirtualAddress::new(at.as_u64()));
+    let loader = PeLoader::new(finds).with_base(VirtualAddress::new(at.as_u64()));
     loader.plans(heads, whole).map_err(|why| match why {
         PeError::Import(ImportError::OrdinalNotFound { .. }) => {
             NtStatus::STATUS_ENTRYPOINT_NOT_FOUND
         }
+        // All of them have been counted before. So this is [`Finds`], without memory for one that nobody has.
+        PeError::Import(ImportError::TooManyImports { .. }) => NtStatus::STATUS_NO_MEMORY,
         why => bad(why),
     })
 }
